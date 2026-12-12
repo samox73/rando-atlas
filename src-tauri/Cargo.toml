@@ -15,4 +15,17 @@ tauri-plugin-dialog = "2"
 rando-log = { path = "../crates/log-parser" }
 xcap = "=0.9.4"
 base64 = "0.22"
+memchr = "2"
+serde = { version = "1", features = ["derive"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_Memory",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+serde_json = "1"

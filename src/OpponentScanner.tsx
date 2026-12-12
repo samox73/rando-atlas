@@ -1,5 +1,12 @@
 import { inferName, prepareNameImages } from "./ocr";
 import {
+  describeReading,
+  foeName,
+  idleTracker,
+  trackFoe,
+  type FoeReading,
+} from "./foe";
+import {
   glyphStorageKey,
   learnGlyphs,
   loadGlyphs,
@@ -114,6 +121,47 @@ export function OpponentScanner({
       setBusy(false);
     }
   }
+  // Primary detection: read the foe's species from DeSmuME's memory.
+  async function watchEmulator() {
+    const token = ++generation.current;
+    setRunning(true);
+    setStatus("Looking for DeSmuME…");
+    setText("");
+    setProcessed("");
+    let tracker = idleTracker;
+    let detected: string | null = null;
+    try {
+      while (generation.current === token) {
+        const reading = await invoke<FoeReading>("read_foe");
+        if (generation.current !== token) break;
+        if (reading.state === "unsupported") {
+          setStatus(describeReading(reading));
+          setRunning(false);
+          break;
+        }
+        const step = trackFoe(tracker, reading, Date.now());
+        tracker = step.tracker;
+        if (reading.state !== "in-battle") detected = null;
+        if (step.open) {
+          const name = foeName(pokemon, step.open.species, step.open.form);
+          detected =
+            name ?? `species #${step.open.species}, which is not in this log`;
+          if (name) callback.current(name);
+        }
+        setStatus(
+          detected && reading.state === "in-battle"
+            ? `Detected ${detected} (Lv. ${reading.level})`
+            : describeReading(reading),
+        );
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    } catch (e) {
+      if (generation.current === token) {
+        setStatus(`Emulator error: ${String(e)}`);
+        setRunning(false);
+      }
+    }
+  }
   async function scan() {
     if (!region) return;
     const token = ++generation.current;
@@ -217,14 +265,32 @@ export function OpponentScanner({
   return (
     <details className="opponent-scanner">
       <summary>Opponent scanner {running ? "●" : ""}</summary>
-      <p className="caption">
-        Local OCR of the opponent name. Keep the emulator visible in the
-        selected screen region.
-      </p>
       {!isTauri() ? (
-        <p className="caption">Screen capture requires the desktop app.</p>
+        <p className="caption">Foe detection requires the desktop app.</p>
       ) : (
         <>
+          <p className="caption">
+            Reads the current foe from DeSmuME while you play HeartGold or
+            SoulSilver (US). The game is only read, never changed.
+          </p>
+          <button disabled={busy || running} onClick={watchEmulator}>
+            Start
+          </button>
+          <button disabled={!running} onClick={stop}>
+            Stop
+          </button>
+        </>
+      )}
+      <p role="status" className="caption">
+        {status}
+      </p>
+      {isTauri() && (
+        <details className="ocr-fallback">
+          <summary>Screen OCR (other emulators)</summary>
+          <p className="caption">
+            Local OCR of the opponent name. Keep the emulator visible in the
+            selected screen region.
+          </p>
           <button disabled={busy || running} onClick={setup}>
             Choose screen region
           </button>
@@ -312,63 +378,57 @@ export function OpponentScanner({
               >
                 Start scanning
               </button>
-              <button disabled={!running} onClick={stop}>
-                Stop
-              </button>
             </>
           )}
-        </>
-      )}
-      <p role="status" className="caption">
-        {status}
-      </p>
-      {processed && (
-        <img
-          className="ocr-crop"
-          src={processed}
-          alt="Processed opponent name region"
-        />
-      )}
-      {text && <p className="caption">Readings: {text}</p>}
-      {processed && !running && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            correctReading();
-          }}
-        >
-          <label className="caption">
-            Correct species name
-            <input
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
+          {processed && (
+            <img
+              className="ocr-crop"
+              src={processed}
+              alt="Processed opponent name region"
             />
-          </label>
-          <button type="submit" disabled={!label.trim()}>
-            Correct reading
-          </button>
-          {Object.keys(samples).length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                try {
-                  localStorage.removeItem(glyphStorageKey);
-                  setSamples({});
-                  setTrainingStatus("Cleared saved letter shapes.");
-                } catch {
-                  setTrainingStatus("Could not clear saved letter shapes.");
-                }
+          )}
+          {text && <p className="caption">Readings: {text}</p>}
+          {processed && !running && (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                correctReading();
               }}
             >
-              Clear learned letters
-            </button>
+              <label className="caption">
+                Correct species name
+                <input
+                  value={label}
+                  onChange={(event) => setLabel(event.target.value)}
+                />
+              </label>
+              <button type="submit" disabled={!label.trim()}>
+                Correct reading
+              </button>
+              {Object.keys(samples).length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    try {
+                      localStorage.removeItem(glyphStorageKey);
+                      setSamples({});
+                      setTrainingStatus("Cleared saved letter shapes.");
+                    } catch {
+                      setTrainingStatus("Could not clear saved letter shapes.");
+                    }
+                  }}
+                >
+                  Clear learned letters
+                </button>
+              )}
+              {trainingStatus && (
+                <p className="caption" role="status">
+                  {trainingStatus}
+                </p>
+              )}
+            </form>
           )}
-          {trainingStatus && (
-            <p className="caption" role="status">
-              {trainingStatus}
-            </p>
-          )}
-        </form>
+        </details>
       )}
     </details>
   );

@@ -1,0 +1,435 @@
+//! Reads the active foe's species from a running emulator's copy of DS main RAM.
+//!
+//! Supported: DeSmuME on Windows, playing US HeartGold or SoulSilver. Memory
+//! locations follow NDS-Ironmon-Tracker's HGSS tables. The emulator is only
+//! read, never written.
+
+use serde::Serialize;
+use std::sync::{Arc, Mutex};
+
+/// Offset of the cartridge header copy in DS main RAM (0x027FFE00).
+const HEADER: u32 = 0x3F_FE00;
+const RAM_SIZE: u32 = 0x40_0000;
+/// Main RAM offset holding the pointer to the game's global state.
+const GLOBAL_POINTER: u32 = 0xBA8;
+/// Offset from the global state to the pointer the battle offsets are relative to.
+const VERSION_POINTER: u32 = 0x20;
+/// First enemy battler (a `BattleMon`), relative to the version pointer.
+const ENEMY_MON: u32 = 0x4_9ED4;
+const MON_FORM: u32 = 0x26;
+const MON_LEVEL: u32 = 0x34;
+/// Fixed main RAM offset; 0x2100 and 0x2101 mean a battle is running.
+const BATTLE_STATUS: u32 = 0x24_6F48;
+
+pub struct Game {
+    pub name: &'static str,
+    /// The 12-byte title and 4-byte game code at the start of the cartridge header.
+    pub header: &'static [u8; 16],
+}
+
+pub const GAMES: [Game; 2] = [
+    Game {
+        name: "HeartGold (US)",
+        header: b"POKEMON HG\0\0IPKE",
+    },
+    Game {
+        name: "SoulSilver (US)",
+        header: b"POKEMON SS\0\0IPGE",
+    },
+];
+
+// Each platform constructs only some of these states.
+#[allow(dead_code)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum FoeReading {
+    /// Memory reading is not implemented on this platform.
+    Unsupported,
+    NoEmulator,
+    /// DeSmuME is running, but no supported game was found in its memory.
+    GameNotFound,
+    /// The game is loaded but has not set up its state yet (e.g. title screen).
+    GameLoading { game: &'static str },
+    NotInBattle { game: &'static str },
+    InBattle {
+        game: &'static str,
+        species: u16,
+        form: u8,
+        level: u8,
+    },
+}
+
+/// Reads `buf.len()` bytes at a DS main RAM offset; false if unreadable.
+pub trait Ram {
+    fn read(&self, offset: u32, buf: &mut [u8]) -> bool;
+}
+
+fn u16_at(ram: &dyn Ram, offset: u32) -> Option<u16> {
+    let mut b = [0; 2];
+    ram.read(offset, &mut b).then(|| u16::from_le_bytes(b))
+}
+fn u32_at(ram: &dyn Ram, offset: u32) -> Option<u32> {
+    let mut b = [0; 4];
+    ram.read(offset, &mut b).then(|| u32::from_le_bytes(b))
+}
+fn u8_at(ram: &dyn Ram, offset: u32) -> Option<u8> {
+    let mut b = [0; 1];
+    ram.read(offset, &mut b).then(|| b[0])
+}
+
+/// Follows a pointer into main RAM (0x02000000..0x02400000), returning the offset.
+fn main_ram_pointer(ram: &dyn Ram, at: u32) -> Option<u32> {
+    let value = u32_at(ram, at)?;
+    let offset = value & 0xFF_FFFF;
+    (value >> 24 == 0x02 && offset < RAM_SIZE).then_some(offset)
+}
+
+pub fn header_matches(ram: &dyn Ram, game: &Game) -> bool {
+    let mut b = [0; 16];
+    ram.read(HEADER, &mut b) && &b == game.header
+}
+
+/// Reads the foe from RAM already known to hold `game`. None when the game's
+/// pointers are not set up, which also rejects RAM look-alikes.
+pub fn read_foe(ram: &dyn Ram, game: &Game) -> Option<FoeReading> {
+    let global = main_ram_pointer(ram, GLOBAL_POINTER)?;
+    let base = main_ram_pointer(ram, global + VERSION_POINTER)?;
+    let status = u16_at(ram, BATTLE_STATUS)?;
+    if !matches!(status, 0x2100 | 0x2101) {
+        return Some(FoeReading::NotInBattle { game: game.name });
+    }
+    let mon = base + ENEMY_MON;
+    if mon + MON_LEVEL >= RAM_SIZE {
+        return None;
+    }
+    Some(FoeReading::InBattle {
+        game: game.name,
+        species: u16_at(ram, mon)?,
+        form: u8_at(ram, mon + MON_FORM)? & 0x1F,
+        level: u8_at(ram, mon + MON_LEVEL)?,
+    })
+}
+
+/// Every offset of `needle` in `haystack`.
+pub fn find_all(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
+    if needle.is_empty() {
+        return Vec::new();
+    }
+    memchr::memmem::find_iter(haystack, needle).collect()
+}
+
+#[derive(Clone, Default)]
+pub struct Emulator(pub Arc<Mutex<platform::Attachment>>);
+
+pub fn poll(emulator: &Emulator) -> FoeReading {
+    let mut attachment = match emulator.0.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    platform::poll(&mut attachment)
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::{find_all, header_matches, read_foe, FoeReading, Ram, GAMES, HEADER, RAM_SIZE};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Memory::{
+        VirtualQueryEx, MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_GUARD, PAGE_NOACCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
+    };
+
+    const STILL_ACTIVE: u32 = 259;
+    const RESCAN_AFTER: Duration = Duration::from_secs(3);
+    const CHUNK: usize = 16 << 20;
+
+    struct Process(HANDLE);
+    // The handle is only used behind the attachment's mutex.
+    unsafe impl Send for Process {}
+    impl Drop for Process {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+    impl Process {
+        fn read(&self, address: usize, buf: &mut [u8]) -> bool {
+            let mut read = 0;
+            unsafe {
+                ReadProcessMemory(
+                    self.0,
+                    address as *const _,
+                    buf.as_mut_ptr().cast(),
+                    buf.len(),
+                    &mut read,
+                ) != 0
+                    && read == buf.len()
+            }
+        }
+        fn alive(&self) -> bool {
+            let mut code = 0;
+            unsafe { GetExitCodeProcess(self.0, &mut code) != 0 && code == STILL_ACTIVE }
+        }
+    }
+
+    /// DS main RAM inside the emulator process, starting at `base`.
+    struct DsRam<'a> {
+        process: &'a Process,
+        base: usize,
+    }
+    impl Ram for DsRam<'_> {
+        fn read(&self, offset: u32, buf: &mut [u8]) -> bool {
+            offset as usize + buf.len() <= RAM_SIZE as usize
+                && self.process.read(self.base + offset as usize, buf)
+        }
+    }
+
+    #[derive(Default)]
+    pub struct Attachment {
+        process: Option<(u32, Process)>,
+        /// Possible main RAM bases and the game whose header was found there.
+        candidates: Vec<(usize, usize)>,
+        last_scan: Option<Instant>,
+    }
+
+    fn find_desmume() -> Option<u32> {
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut found = None;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                let len = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
+                let name = String::from_utf16_lossy(&entry.szExeFile[..len]).to_lowercase();
+                if name.contains("desmume") {
+                    found = Some(entry.th32ProcessID);
+                    break;
+                }
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+            found
+        }
+    }
+
+    /// Finds every copy of a supported cartridge header in the process. The
+    /// ROM image holds one too, so candidates are confirmed by `read_foe`.
+    fn scan(process: &Process) -> Vec<(usize, usize)> {
+        let mut found = Vec::new();
+        let mut address = 0usize;
+        let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+        let mut buf = Vec::new();
+        while unsafe {
+            VirtualQueryEx(
+                process.0,
+                address as *const _,
+                &mut info,
+                std::mem::size_of::<MEMORY_BASIC_INFORMATION>(),
+            )
+        } != 0
+        {
+            let start = info.BaseAddress as usize;
+            let size = info.RegionSize;
+            let readable = info.State == MEM_COMMIT
+                && info.Protect & (PAGE_GUARD | PAGE_NOACCESS) == 0
+                && info.Protect != 0;
+            if readable {
+                let mut offset = 0;
+                while offset < size {
+                    // Overlap chunks so a header split across them is still found.
+                    let len = (size - offset).min(CHUNK + 15);
+                    buf.resize(len, 0);
+                    if process.read(start + offset, &mut buf) {
+                        for (game, candidate) in GAMES.iter().enumerate() {
+                            for hit in find_all(&buf, candidate.header) {
+                                let at = start + offset + hit;
+                                if let Some(base) = at.checked_sub(HEADER as usize) {
+                                    if !found.contains(&(base, game)) {
+                                        found.push((base, game));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    offset += CHUNK;
+                }
+            }
+            match start.checked_add(size) {
+                Some(next) if next > address => address = next,
+                _ => break,
+            }
+        }
+        found
+    }
+
+    fn read_candidates(process: &Process, candidates: &[(usize, usize)]) -> Option<FoeReading> {
+        let mut loading = None;
+        for &(base, game) in candidates {
+            let ram = DsRam { process, base };
+            let game = &GAMES[game];
+            if !header_matches(&ram, game) {
+                continue;
+            }
+            match read_foe(&ram, game) {
+                Some(reading) => return Some(reading),
+                None => loading = Some(FoeReading::GameLoading { game: game.name }),
+            }
+        }
+        loading
+    }
+
+    pub fn poll(at: &mut Attachment) -> FoeReading {
+        if !matches!(&at.process, Some((_, p)) if p.alive()) {
+            *at = Attachment::default();
+            let Some(pid) = find_desmume() else {
+                return FoeReading::NoEmulator;
+            };
+            let handle = unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, 0, pid) };
+            if handle.is_null() {
+                return FoeReading::NoEmulator;
+            }
+            at.process = Some((pid, Process(handle)));
+        }
+        let process = &at.process.as_ref().expect("attached above").1;
+        if let Some(reading) = read_candidates(process, &at.candidates) {
+            return reading;
+        }
+        // Scanning takes a moment, so a game that is not loaded yet is
+        // looked for again only every few seconds.
+        if at.last_scan.is_some_and(|t| t.elapsed() < RESCAN_AFTER) {
+            return FoeReading::GameNotFound;
+        }
+        at.last_scan = Some(Instant::now());
+        at.candidates = scan(process);
+        read_candidates(process, &at.candidates).unwrap_or(FoeReading::GameNotFound)
+    }
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::FoeReading;
+
+    #[derive(Default)]
+    pub struct Attachment;
+
+    pub fn poll(_: &mut Attachment) -> FoeReading {
+        FoeReading::Unsupported
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake(Vec<u8>);
+    impl Ram for Fake {
+        fn read(&self, offset: u32, buf: &mut [u8]) -> bool {
+            let start = offset as usize;
+            match self.0.get(start..start + buf.len()) {
+                Some(src) => {
+                    buf.copy_from_slice(src);
+                    true
+                }
+                None => false,
+            }
+        }
+    }
+    impl Fake {
+        fn put(&mut self, offset: u32, bytes: &[u8]) {
+            let start = offset as usize;
+            self.0[start..start + bytes.len()].copy_from_slice(bytes);
+        }
+    }
+
+    const GLOBAL: u32 = 0x11_1860;
+    const VERSION: u32 = 0x27_C1DC;
+
+    fn hgss_ram(status: u16) -> Fake {
+        let mut ram = Fake(vec![0; RAM_SIZE as usize]);
+        ram.put(HEADER, GAMES[0].header);
+        ram.put(GLOBAL_POINTER, &(0x0200_0000 | GLOBAL).to_le_bytes());
+        ram.put(GLOBAL + VERSION_POINTER, &(0x0200_0000 | VERSION).to_le_bytes());
+        ram.put(BATTLE_STATUS, &status.to_le_bytes());
+        let mon = VERSION + ENEMY_MON;
+        ram.put(mon, &216u16.to_le_bytes());
+        ram.put(mon + MON_FORM, &[0b0100_0010]);
+        ram.put(mon + MON_LEVEL, &[17]);
+        ram
+    }
+
+    #[test]
+    fn reads_the_foe_only_during_a_battle() {
+        let game = &GAMES[0];
+        assert_eq!(
+            read_foe(&hgss_ram(0x2800), game),
+            Some(FoeReading::NotInBattle { game: game.name })
+        );
+        assert_eq!(
+            read_foe(&hgss_ram(0x2101), game),
+            Some(FoeReading::InBattle {
+                game: game.name,
+                species: 216,
+                form: 2,
+                level: 17
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_memory_without_game_pointers_or_header() {
+        let mut ram = hgss_ram(0x2100);
+        assert!(header_matches(&ram, &GAMES[0]));
+        assert!(!header_matches(&ram, &GAMES[1]));
+        ram.put(GLOBAL_POINTER, &0u32.to_le_bytes());
+        assert_eq!(read_foe(&ram, &GAMES[0]), None);
+        ram.put(GLOBAL_POINTER, &0x0300_0000u32.to_le_bytes());
+        assert_eq!(read_foe(&ram, &GAMES[0]), None);
+        ram.put(HEADER, b"POKEMON PL\0\0CPUE");
+        assert!(!header_matches(&ram, &GAMES[0]));
+    }
+
+    #[test]
+    fn finds_every_occurrence() {
+        assert_eq!(find_all(b"abcabcab", b"abc"), vec![0, 3]);
+        assert_eq!(find_all(b"ab", b"abc"), Vec::<usize>::new());
+    }
+
+    /// Polls a running DeSmuME: cargo test -- --ignored live_desmume --nocapture
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn live_desmume() {
+        let emulator = Emulator::default();
+        let start = std::time::Instant::now();
+        println!("first poll: {:?} ({:?})", poll(&emulator), start.elapsed());
+        for _ in 0..3 {
+            let start = std::time::Instant::now();
+            println!("poll: {:?} ({:?})", poll(&emulator), start.elapsed());
+        }
+    }
+
+    #[test]
+    fn serializes_for_the_frontend() {
+        let json = serde_json::to_string(&FoeReading::InBattle {
+            game: "HeartGold (US)",
+            species: 216,
+            form: 0,
+            level: 17,
+        })
+        .unwrap();
+        assert_eq!(
+            json,
+            r#"{"state":"in-battle","game":"HeartGold (US)","species":216,"form":0,"level":17}"#
+        );
+    }
+}

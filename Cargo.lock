@@ -3334,10 +3334,14 @@ name = "rando-atlas"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "memchr",
  "rando-log",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
+ "windows-sys 0.59.0",
  "xcap",
 ]
 
