@@ -1,0 +1,8 @@
+node_modules/
+dist/
+target/
+*.log
+*.nds
+.preview/
+artifacts/
+test-results/

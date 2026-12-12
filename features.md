@@ -1,0 +1,1 @@
+- below the party on the left pane, add a collapsible "weaknesses" section and show the worst case scenario for each type, i.e. how effective each type is against each pokemon and pick the highest number from this

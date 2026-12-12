@@ -1,0 +1,9 @@
+Pokemon sprites: https://github.com/PokeAPI/sprites
+Source revision: d7b009d97244ac1454f6ef44ed808ad5b9f8edab
+Source folders: sprites/pokemon/versions/generation-iv/icons and heartgold-soulsilver
+All image contents are Copyright The Pokemon Company, as stated by upstream.
+The upstream repository's CC0 statement is included in LICENCE.txt.
+
+The bundled images cover National Dex 1-493 and the 12 alternate forms logged
+by the HeartGold randomizer. Form names are mapped explicitly in src/sprite-forms.json.
+Restore assets from the pinned source with: node scripts/fetch-sprites.mjs

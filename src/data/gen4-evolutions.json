@@ -1,0 +1,1232 @@
+[
+  {
+    "from": "Bulbasaur",
+    "to": "Ivysaur",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Ivysaur",
+    "to": "Venusaur",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Charmander",
+    "to": "Charmeleon",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Charmeleon",
+    "to": "Charizard",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Squirtle",
+    "to": "Wartortle",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Wartortle",
+    "to": "Blastoise",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Caterpie",
+    "to": "Metapod",
+    "condition": "Level 7"
+  },
+  {
+    "from": "Metapod",
+    "to": "Butterfree",
+    "condition": "Level 10"
+  },
+  {
+    "from": "Weedle",
+    "to": "Kakuna",
+    "condition": "Level 7"
+  },
+  {
+    "from": "Kakuna",
+    "to": "Beedrill",
+    "condition": "Level 10"
+  },
+  {
+    "from": "Pidgey",
+    "to": "Pidgeotto",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Pidgeotto",
+    "to": "Pidgeot",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Rattata",
+    "to": "Raticate",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Spearow",
+    "to": "Fearow",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Ekans",
+    "to": "Arbok",
+    "condition": "Level 22"
+  },
+  {
+    "from": "Pichu",
+    "to": "Pikachu",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Pikachu",
+    "to": "Raichu",
+    "condition": "Use Thunder Stone"
+  },
+  {
+    "from": "Sandshrew",
+    "to": "Sandslash",
+    "condition": "Level 22"
+  },
+  {
+    "from": "Nidoran-F",
+    "to": "Nidorina",
+    "condition": "Level 16; female"
+  },
+  {
+    "from": "Nidorina",
+    "to": "Nidoqueen",
+    "condition": "Use Moon Stone; female"
+  },
+  {
+    "from": "Nidoran-M",
+    "to": "Nidorino",
+    "condition": "Level 16; male"
+  },
+  {
+    "from": "Nidorino",
+    "to": "Nidoking",
+    "condition": "Use Moon Stone; male"
+  },
+  {
+    "from": "Cleffa",
+    "to": "Clefairy",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Clefairy",
+    "to": "Clefable",
+    "condition": "Use Moon Stone"
+  },
+  {
+    "from": "Vulpix",
+    "to": "Ninetales",
+    "condition": "Use Fire Stone"
+  },
+  {
+    "from": "Igglybuff",
+    "to": "Jigglypuff",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Jigglypuff",
+    "to": "Wigglytuff",
+    "condition": "Use Moon Stone"
+  },
+  {
+    "from": "Zubat",
+    "to": "Golbat",
+    "condition": "Level 22"
+  },
+  {
+    "from": "Oddish",
+    "to": "Gloom",
+    "condition": "Level 21"
+  },
+  {
+    "from": "Gloom",
+    "to": "Vileplume",
+    "condition": "Use Leaf Stone"
+  },
+  {
+    "from": "Paras",
+    "to": "Parasect",
+    "condition": "Level 24"
+  },
+  {
+    "from": "Venonat",
+    "to": "Venomoth",
+    "condition": "Level 31"
+  },
+  {
+    "from": "Diglett",
+    "to": "Dugtrio",
+    "condition": "Level 26"
+  },
+  {
+    "from": "Meowth",
+    "to": "Persian",
+    "condition": "Level 28"
+  },
+  {
+    "from": "Psyduck",
+    "to": "Golduck",
+    "condition": "Level 33"
+  },
+  {
+    "from": "Mankey",
+    "to": "Primeape",
+    "condition": "Level 28"
+  },
+  {
+    "from": "Growlithe",
+    "to": "Arcanine",
+    "condition": "Use Fire Stone"
+  },
+  {
+    "from": "Poliwag",
+    "to": "Poliwhirl",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Poliwhirl",
+    "to": "Poliwrath",
+    "condition": "Use Water Stone"
+  },
+  {
+    "from": "Abra",
+    "to": "Kadabra",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Kadabra",
+    "to": "Alakazam",
+    "condition": "Trade"
+  },
+  {
+    "from": "Machop",
+    "to": "Machoke",
+    "condition": "Level 28"
+  },
+  {
+    "from": "Machoke",
+    "to": "Machamp",
+    "condition": "Trade"
+  },
+  {
+    "from": "Bellsprout",
+    "to": "Weepinbell",
+    "condition": "Level 21"
+  },
+  {
+    "from": "Weepinbell",
+    "to": "Victreebel",
+    "condition": "Use Leaf Stone"
+  },
+  {
+    "from": "Tentacool",
+    "to": "Tentacruel",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Geodude",
+    "to": "Graveler",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Graveler",
+    "to": "Golem",
+    "condition": "Trade"
+  },
+  {
+    "from": "Ponyta",
+    "to": "Rapidash",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Slowpoke",
+    "to": "Slowbro",
+    "condition": "Level 37"
+  },
+  {
+    "from": "Magnemite",
+    "to": "Magneton",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Doduo",
+    "to": "Dodrio",
+    "condition": "Level 31"
+  },
+  {
+    "from": "Seel",
+    "to": "Dewgong",
+    "condition": "Level 34"
+  },
+  {
+    "from": "Grimer",
+    "to": "Muk",
+    "condition": "Level 38"
+  },
+  {
+    "from": "Shellder",
+    "to": "Cloyster",
+    "condition": "Use Water Stone"
+  },
+  {
+    "from": "Gastly",
+    "to": "Haunter",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Haunter",
+    "to": "Gengar",
+    "condition": "Trade"
+  },
+  {
+    "from": "Drowzee",
+    "to": "Hypno",
+    "condition": "Level 26"
+  },
+  {
+    "from": "Krabby",
+    "to": "Kingler",
+    "condition": "Level 28"
+  },
+  {
+    "from": "Voltorb",
+    "to": "Electrode",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Exeggcute",
+    "to": "Exeggutor",
+    "condition": "Use Leaf Stone"
+  },
+  {
+    "from": "Cubone",
+    "to": "Marowak",
+    "condition": "Level 28"
+  },
+  {
+    "from": "Tyrogue",
+    "to": "Hitmonlee",
+    "condition": "Level 20; with an Atk stat > its Def stat; male"
+  },
+  {
+    "from": "Tyrogue",
+    "to": "Hitmonchan",
+    "condition": "Level 20; with an Atk stat < its Def stat; male"
+  },
+  {
+    "from": "Koffing",
+    "to": "Weezing",
+    "condition": "Level 35"
+  },
+  {
+    "from": "Rhyhorn",
+    "to": "Rhydon",
+    "condition": "Level 42"
+  },
+  {
+    "from": "Happiny",
+    "to": "Chansey",
+    "condition": "Level up holding Oval Stone; during the day; female"
+  },
+  {
+    "from": "Horsea",
+    "to": "Seadra",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Goldeen",
+    "to": "Seaking",
+    "condition": "Level 33"
+  },
+  {
+    "from": "Staryu",
+    "to": "Starmie",
+    "condition": "Use Water Stone"
+  },
+  {
+    "from": "Mime Jr.",
+    "to": "Mr. Mime",
+    "condition": "Level up knowing Mimic"
+  },
+  {
+    "from": "Smoochum",
+    "to": "Jynx",
+    "condition": "Level 30; female"
+  },
+  {
+    "from": "Elekid",
+    "to": "Electabuzz",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Magby",
+    "to": "Magmar",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Magikarp",
+    "to": "Gyarados",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Eevee",
+    "to": "Vaporeon",
+    "condition": "Use Water Stone"
+  },
+  {
+    "from": "Eevee",
+    "to": "Jolteon",
+    "condition": "Use Thunder Stone"
+  },
+  {
+    "from": "Eevee",
+    "to": "Flareon",
+    "condition": "Use Fire Stone"
+  },
+  {
+    "from": "Omanyte",
+    "to": "Omastar",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Kabuto",
+    "to": "Kabutops",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Munchlax",
+    "to": "Snorlax",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Dratini",
+    "to": "Dragonair",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Dragonair",
+    "to": "Dragonite",
+    "condition": "Level 55"
+  },
+  {
+    "from": "Chikorita",
+    "to": "Bayleef",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Bayleef",
+    "to": "Meganium",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Cyndaquil",
+    "to": "Quilava",
+    "condition": "Level 14"
+  },
+  {
+    "from": "Quilava",
+    "to": "Typhlosion",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Totodile",
+    "to": "Croconaw",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Croconaw",
+    "to": "Feraligatr",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Sentret",
+    "to": "Furret",
+    "condition": "Level 15"
+  },
+  {
+    "from": "Hoothoot",
+    "to": "Noctowl",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Ledyba",
+    "to": "Ledian",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Spinarak",
+    "to": "Ariados",
+    "condition": "Level 22"
+  },
+  {
+    "from": "Golbat",
+    "to": "Crobat",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Chinchou",
+    "to": "Lanturn",
+    "condition": "Level 27"
+  },
+  {
+    "from": "Togepi",
+    "to": "Togetic",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Natu",
+    "to": "Xatu",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Mareep",
+    "to": "Flaaffy",
+    "condition": "Level 15"
+  },
+  {
+    "from": "Flaaffy",
+    "to": "Ampharos",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Gloom",
+    "to": "Bellossom",
+    "condition": "Use Sun Stone"
+  },
+  {
+    "from": "Azurill",
+    "to": "Marill",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Marill",
+    "to": "Azumarill",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Bonsly",
+    "to": "Sudowoodo",
+    "condition": "Level up knowing Mimic"
+  },
+  {
+    "from": "Poliwhirl",
+    "to": "Politoed",
+    "condition": "Trade holding King's Rock"
+  },
+  {
+    "from": "Hoppip",
+    "to": "Skiploom",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Skiploom",
+    "to": "Jumpluff",
+    "condition": "Level 27"
+  },
+  {
+    "from": "Sunkern",
+    "to": "Sunflora",
+    "condition": "Use Sun Stone"
+  },
+  {
+    "from": "Wooper",
+    "to": "Quagsire",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Eevee",
+    "to": "Espeon",
+    "condition": "High friendship; during the day"
+  },
+  {
+    "from": "Eevee",
+    "to": "Umbreon",
+    "condition": "High friendship; at night"
+  },
+  {
+    "from": "Slowpoke",
+    "to": "Slowking",
+    "condition": "Trade holding King's Rock"
+  },
+  {
+    "from": "Wynaut",
+    "to": "Wobbuffet",
+    "condition": "Level 15"
+  },
+  {
+    "from": "Pineco",
+    "to": "Forretress",
+    "condition": "Level 31"
+  },
+  {
+    "from": "Onix",
+    "to": "Steelix",
+    "condition": "Trade holding Metal Coat"
+  },
+  {
+    "from": "Snubbull",
+    "to": "Granbull",
+    "condition": "Level 23"
+  },
+  {
+    "from": "Scyther",
+    "to": "Scizor",
+    "condition": "Trade holding Metal Coat"
+  },
+  {
+    "from": "Teddiursa",
+    "to": "Ursaring",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Slugma",
+    "to": "Magcargo",
+    "condition": "Level 38"
+  },
+  {
+    "from": "Swinub",
+    "to": "Piloswine",
+    "condition": "Level 33"
+  },
+  {
+    "from": "Remoraid",
+    "to": "Octillery",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Mantyke",
+    "to": "Mantine",
+    "condition": "Level up with a Remoraid in party"
+  },
+  {
+    "from": "Houndour",
+    "to": "Houndoom",
+    "condition": "Level 24"
+  },
+  {
+    "from": "Seadra",
+    "to": "Kingdra",
+    "condition": "Trade holding Dragon Scale"
+  },
+  {
+    "from": "Phanpy",
+    "to": "Donphan",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Porygon",
+    "to": "Porygon2",
+    "condition": "Trade holding Up-Grade"
+  },
+  {
+    "from": "Tyrogue",
+    "to": "Hitmontop",
+    "condition": "Level 20; with an Atk stat equal to its Def stat; male"
+  },
+  {
+    "from": "Chansey",
+    "to": "Blissey",
+    "condition": "High friendship; female"
+  },
+  {
+    "from": "Larvitar",
+    "to": "Pupitar",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Pupitar",
+    "to": "Tyranitar",
+    "condition": "Level 55"
+  },
+  {
+    "from": "Treecko",
+    "to": "Grovyle",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Grovyle",
+    "to": "Sceptile",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Torchic",
+    "to": "Combusken",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Combusken",
+    "to": "Blaziken",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Mudkip",
+    "to": "Marshtomp",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Marshtomp",
+    "to": "Swampert",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Poochyena",
+    "to": "Mightyena",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Zigzagoon",
+    "to": "Linoone",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Wurmple",
+    "to": "Silcoon",
+    "condition": "Level 7"
+  },
+  {
+    "from": "Silcoon",
+    "to": "Beautifly",
+    "condition": "Level 10"
+  },
+  {
+    "from": "Wurmple",
+    "to": "Cascoon",
+    "condition": "Level 7"
+  },
+  {
+    "from": "Cascoon",
+    "to": "Dustox",
+    "condition": "Level 10"
+  },
+  {
+    "from": "Lotad",
+    "to": "Lombre",
+    "condition": "Level 14"
+  },
+  {
+    "from": "Lombre",
+    "to": "Ludicolo",
+    "condition": "Use Water Stone"
+  },
+  {
+    "from": "Seedot",
+    "to": "Nuzleaf",
+    "condition": "Level 14"
+  },
+  {
+    "from": "Nuzleaf",
+    "to": "Shiftry",
+    "condition": "Use Leaf Stone"
+  },
+  {
+    "from": "Taillow",
+    "to": "Swellow",
+    "condition": "Level 22"
+  },
+  {
+    "from": "Wingull",
+    "to": "Pelipper",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Ralts",
+    "to": "Kirlia",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Kirlia",
+    "to": "Gardevoir",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Surskit",
+    "to": "Masquerain",
+    "condition": "Level 22"
+  },
+  {
+    "from": "Shroomish",
+    "to": "Breloom",
+    "condition": "Level 23"
+  },
+  {
+    "from": "Slakoth",
+    "to": "Vigoroth",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Vigoroth",
+    "to": "Slaking",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Nincada",
+    "to": "Ninjask",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Nincada",
+    "to": "Shedinja",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Whismur",
+    "to": "Loudred",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Loudred",
+    "to": "Exploud",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Makuhita",
+    "to": "Hariyama",
+    "condition": "Level 24"
+  },
+  {
+    "from": "Skitty",
+    "to": "Delcatty",
+    "condition": "Use Moon Stone"
+  },
+  {
+    "from": "Aron",
+    "to": "Lairon",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Lairon",
+    "to": "Aggron",
+    "condition": "Level 42"
+  },
+  {
+    "from": "Meditite",
+    "to": "Medicham",
+    "condition": "Level 37"
+  },
+  {
+    "from": "Electrike",
+    "to": "Manectric",
+    "condition": "Level 26"
+  },
+  {
+    "from": "Budew",
+    "to": "Roselia",
+    "condition": "High friendship; during the day"
+  },
+  {
+    "from": "Gulpin",
+    "to": "Swalot",
+    "condition": "Level 26"
+  },
+  {
+    "from": "Carvanha",
+    "to": "Sharpedo",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Wailmer",
+    "to": "Wailord",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Numel",
+    "to": "Camerupt",
+    "condition": "Level 33"
+  },
+  {
+    "from": "Spoink",
+    "to": "Grumpig",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Trapinch",
+    "to": "Vibrava",
+    "condition": "Level 35"
+  },
+  {
+    "from": "Vibrava",
+    "to": "Flygon",
+    "condition": "Level 45"
+  },
+  {
+    "from": "Cacnea",
+    "to": "Cacturne",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Swablu",
+    "to": "Altaria",
+    "condition": "Level 35"
+  },
+  {
+    "from": "Barboach",
+    "to": "Whiscash",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Corphish",
+    "to": "Crawdaunt",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Baltoy",
+    "to": "Claydol",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Lileep",
+    "to": "Cradily",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Anorith",
+    "to": "Armaldo",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Feebas",
+    "to": "Milotic",
+    "condition": "Level up with high Beauty"
+  },
+  {
+    "from": "Shuppet",
+    "to": "Banette",
+    "condition": "Level 37"
+  },
+  {
+    "from": "Duskull",
+    "to": "Dusclops",
+    "condition": "Level 37"
+  },
+  {
+    "from": "Chingling",
+    "to": "Chimecho",
+    "condition": "High friendship; at night"
+  },
+  {
+    "from": "Snorunt",
+    "to": "Glalie",
+    "condition": "Level 42"
+  },
+  {
+    "from": "Spheal",
+    "to": "Sealeo",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Sealeo",
+    "to": "Walrein",
+    "condition": "Level 44"
+  },
+  {
+    "from": "Clamperl",
+    "to": "Huntail",
+    "condition": "Trade holding Deep Sea Tooth"
+  },
+  {
+    "from": "Clamperl",
+    "to": "Gorebyss",
+    "condition": "Trade holding Deep Sea Scale"
+  },
+  {
+    "from": "Bagon",
+    "to": "Shelgon",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Shelgon",
+    "to": "Salamence",
+    "condition": "Level 50"
+  },
+  {
+    "from": "Beldum",
+    "to": "Metang",
+    "condition": "Level 20"
+  },
+  {
+    "from": "Metang",
+    "to": "Metagross",
+    "condition": "Level 45"
+  },
+  {
+    "from": "Turtwig",
+    "to": "Grotle",
+    "condition": "Level 18"
+  },
+  {
+    "from": "Grotle",
+    "to": "Torterra",
+    "condition": "Level 32"
+  },
+  {
+    "from": "Chimchar",
+    "to": "Monferno",
+    "condition": "Level 14"
+  },
+  {
+    "from": "Monferno",
+    "to": "Infernape",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Piplup",
+    "to": "Prinplup",
+    "condition": "Level 16"
+  },
+  {
+    "from": "Prinplup",
+    "to": "Empoleon",
+    "condition": "Level 36"
+  },
+  {
+    "from": "Starly",
+    "to": "Staravia",
+    "condition": "Level 14"
+  },
+  {
+    "from": "Staravia",
+    "to": "Staraptor",
+    "condition": "Level 34"
+  },
+  {
+    "from": "Bidoof",
+    "to": "Bibarel",
+    "condition": "Level 15"
+  },
+  {
+    "from": "Kricketot",
+    "to": "Kricketune",
+    "condition": "Level 10"
+  },
+  {
+    "from": "Shinx",
+    "to": "Luxio",
+    "condition": "Level 15"
+  },
+  {
+    "from": "Luxio",
+    "to": "Luxray",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Roselia",
+    "to": "Roserade",
+    "condition": "Use Shiny Stone"
+  },
+  {
+    "from": "Cranidos",
+    "to": "Rampardos",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Shieldon",
+    "to": "Bastiodon",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Burmy",
+    "to": "Wormadam",
+    "condition": "Level 20; female"
+  },
+  {
+    "from": "Burmy",
+    "to": "Mothim",
+    "condition": "Level 20; male"
+  },
+  {
+    "from": "Combee",
+    "to": "Vespiquen",
+    "condition": "Level 21; female"
+  },
+  {
+    "from": "Buizel",
+    "to": "Floatzel",
+    "condition": "Level 26"
+  },
+  {
+    "from": "Cherubi",
+    "to": "Cherrim",
+    "condition": "Level 25"
+  },
+  {
+    "from": "Shellos",
+    "to": "Gastrodon",
+    "condition": "Level 30"
+  },
+  {
+    "from": "Aipom",
+    "to": "Ambipom",
+    "condition": "Level up knowing Double Hit"
+  },
+  {
+    "from": "Drifloon",
+    "to": "Drifblim",
+    "condition": "Level 28"
+  },
+  {
+    "from": "Buneary",
+    "to": "Lopunny",
+    "condition": "High friendship"
+  },
+  {
+    "from": "Misdreavus",
+    "to": "Mismagius",
+    "condition": "Use Dusk Stone"
+  },
+  {
+    "from": "Murkrow",
+    "to": "Honchkrow",
+    "condition": "Use Dusk Stone"
+  },
+  {
+    "from": "Glameow",
+    "to": "Purugly",
+    "condition": "Level 38"
+  },
+  {
+    "from": "Stunky",
+    "to": "Skuntank",
+    "condition": "Level 34"
+  },
+  {
+    "from": "Bronzor",
+    "to": "Bronzong",
+    "condition": "Level 33"
+  },
+  {
+    "from": "Gible",
+    "to": "Gabite",
+    "condition": "Level 24"
+  },
+  {
+    "from": "Gabite",
+    "to": "Garchomp",
+    "condition": "Level 48"
+  },
+  {
+    "from": "Riolu",
+    "to": "Lucario",
+    "condition": "High friendship; during the day"
+  },
+  {
+    "from": "Hippopotas",
+    "to": "Hippowdon",
+    "condition": "Level 34"
+  },
+  {
+    "from": "Skorupi",
+    "to": "Drapion",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Croagunk",
+    "to": "Toxicroak",
+    "condition": "Level 37"
+  },
+  {
+    "from": "Finneon",
+    "to": "Lumineon",
+    "condition": "Level 31"
+  },
+  {
+    "from": "Snover",
+    "to": "Abomasnow",
+    "condition": "Level 40"
+  },
+  {
+    "from": "Sneasel",
+    "to": "Weavile",
+    "condition": "Level up holding Razor Claw; at night"
+  },
+  {
+    "from": "Magneton",
+    "to": "Magnezone",
+    "condition": "Level up in a special magnetic field"
+  },
+  {
+    "from": "Lickitung",
+    "to": "Lickilicky",
+    "condition": "Level up knowing Rollout"
+  },
+  {
+    "from": "Rhydon",
+    "to": "Rhyperior",
+    "condition": "Trade holding Protector"
+  },
+  {
+    "from": "Tangela",
+    "to": "Tangrowth",
+    "condition": "Level up knowing Ancient Power"
+  },
+  {
+    "from": "Electabuzz",
+    "to": "Electivire",
+    "condition": "Trade holding Electirizer"
+  },
+  {
+    "from": "Magmar",
+    "to": "Magmortar",
+    "condition": "Trade holding Magmarizer"
+  },
+  {
+    "from": "Togetic",
+    "to": "Togekiss",
+    "condition": "Use Shiny Stone"
+  },
+  {
+    "from": "Yanma",
+    "to": "Yanmega",
+    "condition": "Level up knowing Ancient Power"
+  },
+  {
+    "from": "Eevee",
+    "to": "Leafeon",
+    "condition": "Level up near a Moss Rock"
+  },
+  {
+    "from": "Eevee",
+    "to": "Glaceon",
+    "condition": "Level up near an Ice Rock"
+  },
+  {
+    "from": "Gligar",
+    "to": "Gliscor",
+    "condition": "Level up holding Razor Fang; at night"
+  },
+  {
+    "from": "Piloswine",
+    "to": "Mamoswine",
+    "condition": "Level up knowing Ancient Power"
+  },
+  {
+    "from": "Porygon2",
+    "to": "Porygon-Z",
+    "condition": "Trade holding Dubious Disc"
+  },
+  {
+    "from": "Kirlia",
+    "to": "Gallade",
+    "condition": "Use Dawn Stone; male"
+  },
+  {
+    "from": "Nosepass",
+    "to": "Probopass",
+    "condition": "Level up near a special magnetic field"
+  },
+  {
+    "from": "Dusclops",
+    "to": "Dusknoir",
+    "condition": "Trade holding Reaper Cloth"
+  },
+  {
+    "from": "Snorunt",
+    "to": "Froslass",
+    "condition": "Use Dawn Stone; female"
+  }
+]
