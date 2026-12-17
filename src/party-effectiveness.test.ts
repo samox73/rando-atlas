@@ -2,30 +2,32 @@ import { expect, it } from "vitest";
 import { partyEffectiveness } from "./type-effectiveness";
 const fire = { name: "CHARIZARD", types: ["FIRE", "FLYING"] };
 const steel = { name: "METAGROSS", types: ["STEEL", "PSYCHIC"] };
-it("uses the maximum across members, not a sum, average, or best resistance", () => {
+it("uses the best (minimum) across members, not a sum, average, or worst", () => {
   const rows = partyEffectiveness([fire, steel], [])!;
   expect(rows).toHaveLength(17);
   expect(rows.find((r) => r.type === "ROCK")).toMatchObject({
-    multiplier: 4,
-    pokemon: ["CHARIZARD"],
-  });
-  expect(rows.find((r) => r.type === "GROUND")).toMatchObject({
-    multiplier: 2,
+    multiplier: 0.5,
     pokemon: ["METAGROSS"],
   });
-  expect(rows.find((r) => r.type === "STEEL")?.multiplier).toBe(0.5);
+  expect(rows.find((r) => r.type === "GROUND")).toMatchObject({
+    multiplier: 0,
+    pokemon: ["CHARIZARD"],
+  });
+  expect(rows.find((r) => r.type === "WATER")).toMatchObject({
+    multiplier: 1,
+    pokemon: ["METAGROSS"],
+  });
   expect(
-    partyEffectiveness([fire], [])!.find((r) => r.type === "GROUND")
-      ?.multiplier,
-  ).toBe(0);
+    partyEffectiveness([fire], [])!.find((r) => r.type === "ROCK")?.multiplier,
+  ).toBe(4);
 });
-it("applies run changes and includes all members tied for the maximum", () => {
+it("applies run changes and includes all members tied for the minimum", () => {
   const notes = [
     "Replaced: Ghost not very effective vs Steel => Ghost neutral vs Steel",
   ];
   expect(
     partyEffectiveness([fire, steel], notes)!.find((r) => r.type === "GHOST"),
-  ).toMatchObject({ multiplier: 2, pokemon: ["METAGROSS"] });
+  ).toMatchObject({ multiplier: 1, pokemon: ["CHARIZARD"] });
   expect(
     partyEffectiveness([fire, steel], [])!.find((r) => r.type === "GHOST")
       ?.pokemon,

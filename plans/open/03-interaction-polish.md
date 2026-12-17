@@ -1,0 +1,29 @@
+# Yellow · Interaction polish
+
+Open. Build on [navigation](01-high-priority.md) and [catalog filtering](02-visuals-and-search.md). Each section can ship separately.
+
+## 1. Make rows and saved actions easier to use
+
+- [ ] In `src/App.tsx`, let clicks on noninteractive Pokémon row space open details. Preserve the existing keyboard-accessible name button. Ignore clicks on controls, text selections and right-clicks.
+- [ ] Reuse `src/SavedPokemon.tsx` actions for visible Favorite and Party controls on hover and keyboard focus. Expose saved state and accessible names. Keep the context menu and show the six-member limit with a recovery action.
+
+**Acceptance** — Click a stat to open details. Toggle comparison, favorite and party membership without opening details. Repeat using the keyboard. Verify a full party cannot silently drop a member.
+
+## 2. Make comparison selection visible
+
+- [ ] Replace the count-only bar with removable named chips in selection order. Keep Clear all and the count. Render comparison columns in the same order, including members hidden by filters.
+- [ ] At four selections explain how to add another next to the controls. Keep selected checkboxes enabled and expose the limit to keyboard and screen-reader users.
+
+**Acceptance** — Select four Pokémon across different filters, remove one hidden by the current filter and add a replacement. Verify names and order in comparison at both supported window sizes.
+
+## 3. Preserve context and clean up labels
+
+- [ ] Use the sticky toolbar from the navigation plan. Save expanded sections by visit ID, restore them before scroll restoration and clear them on run change. Include type-chart notes and neutral matchups.
+- [ ] Standardize visible stat labels on HP, Attack, Defense, Sp. Atk, Sp. Def and Speed in filters, sorting, tables, comparison and details. Inspect `src/model.ts` consumers first. Preserve parser mappings, exported keys, sort IDs and original logged text.
+- [ ] Show active filter summaries for empty results across catalogs. Offer a one-click reset using the shared filter action. Distinguish missing run data from filtered-out rows.
+
+**Acceptance** — Expand notes, follow a link and go Back. Confirm the same section remains visible. Sort by Speed and verify the underlying stat is unchanged. Force zero matches in each catalog and verify reset works only where applicable.
+
+## Verification
+
+- [ ] Extend `scripts/ui-smoke.mjs` for row actions, comparison and empty states. Update selectors affected by label changes. Run `npm test` and `npm run build`, then check keyboard focus and layout at 960 × 640 and 1440 × 940.

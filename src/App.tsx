@@ -6,6 +6,7 @@ import {
   savedRunKey,
 } from "./SavedPokemon";
 import { EvolutionFamily } from "./EvolutionFamily";
+import { PartyPage } from "./Party";
 import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
@@ -36,6 +37,7 @@ import {
   Check,
   Plus,
   Compass,
+  Shield,
 } from "lucide-react";
 import {
   type Dataset,
@@ -60,6 +62,7 @@ import { moves, abilities, getMove } from "./reference";
 
 type Tab =
   | "pokemon"
+  | "party"
   | "locations"
   | "items"
   | "trainers"
@@ -824,6 +827,7 @@ export default function App() {
       icon: ScanLine,
       count: data?.pokemon.length,
     },
+    { id: "party", label: "Party", icon: Shield },
     {
       id: "locations",
       label: "Locations",
@@ -1049,17 +1053,19 @@ export default function App() {
                   <p>
                     {tab === "pokemon"
                       ? "Find the right Pokémon for this run."
-                      : tab === "locations"
-                        ? "Explore encounters, shops, and wild held items."
-                        : tab === "items"
-                          ? "Every recorded item, with links to where it appears."
-                          : tab === "trainers"
-                            ? "Know the team behind each battle."
-                            : tab === "moves"
-                              ? "Every Gen IV move, linked to the Pokémon that learn it."
-                              : tab === "abilities"
-                                ? "Explore battle effects and the Pokémon that have them."
-                                : "Your seed, special encounters, and import coverage."}
+                      : tab === "party"
+                        ? "Your team's defensive gaps and the attack types it can hit with."
+                        : tab === "locations"
+                          ? "Explore encounters, shops, and wild held items."
+                          : tab === "items"
+                            ? "Every recorded item, with links to where it appears."
+                            : tab === "trainers"
+                              ? "Know the team behind each battle."
+                              : tab === "moves"
+                                ? "Every Gen IV move, linked to the Pokémon that learn it."
+                                : tab === "abilities"
+                                  ? "Explore battle effects and the Pokémon that have them."
+                                  : "Your seed, special encounters, and import coverage."}
                   </p>
                 </div>
                 {data && (
@@ -1635,6 +1641,7 @@ export default function App() {
                       link={link}
                     />
                   )}
+                  {tab === "party" && <PartyPage data={data} link={link} />}
                   {tab === "journal" && (
                     <div className="journal">
                       <section>

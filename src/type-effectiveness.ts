@@ -77,7 +77,7 @@ export function partyEffectiveness(
   }));
   if (members.some((p) => p.matchups === null)) return null;
   return attackTypes.map((type, i) => {
-    const multiplier = Math.max(
+    const multiplier = Math.min(
       ...members.map((p) => p.matchups![i].multiplier),
     );
     return {

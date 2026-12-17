@@ -1,9 +1,11 @@
-//! Reads the active foe's species from a running emulator's copy of DS main RAM.
+//! Reads the active foe and the player's party from a running emulator's copy
+//! of DS main RAM.
 //!
 //! Supported: DeSmuME on Windows, playing US HeartGold or SoulSilver. Memory
 //! locations follow NDS-Ironmon-Tracker's HGSS tables. The emulator is only
 //! read, never written.
 
+use crate::pk4::{self, PartyMon};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 
@@ -18,6 +20,9 @@ const VERSION_POINTER: u32 = 0x20;
 const ENEMY_MON: u32 = 0x4_9ED4;
 const MON_FORM: u32 = 0x26;
 const MON_LEVEL: u32 = 0x34;
+/// The player's first party Pokémon, relative to the version pointer. It is
+/// preceded by the party's capacity (6) and member count, both u32.
+const PARTY: u32 = 0xA8;
 /// Fixed main RAM offset; 0x2100 and 0x2101 mean a battle is running.
 const BATTLE_STATUS: u32 = 0x24_6F48;
 
@@ -57,6 +62,29 @@ pub enum FoeReading {
         form: u8,
         level: u8,
     },
+}
+
+#[allow(dead_code)]
+#[derive(Debug, PartialEq, Serialize)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum PartyReading {
+    Unsupported,
+    NoEmulator,
+    GameNotFound,
+    GameLoading { game: &'static str },
+    Party {
+        game: &'static str,
+        members: Vec<PartyMon>,
+    },
+}
+
+/// Why no game could be read.
+#[allow(dead_code)]
+pub enum Missing {
+    Unsupported,
+    NoEmulator,
+    GameNotFound,
+    GameLoading(&'static str),
 }
 
 /// Reads `buf.len()` bytes at a DS main RAM offset; false if unreadable.
@@ -110,6 +138,29 @@ pub fn read_foe(ram: &dyn Ram, game: &Game) -> Option<FoeReading> {
     })
 }
 
+/// Reads the party from RAM already known to hold `game`. Eggs and records
+/// that fail validation are left out. None when the game is not set up.
+pub fn read_party(ram: &dyn Ram, game: &Game) -> Option<PartyReading> {
+    let global = main_ram_pointer(ram, GLOBAL_POINTER)?;
+    let first = main_ram_pointer(ram, global + VERSION_POINTER)? + PARTY;
+    let (capacity, count) = (u32_at(ram, first - 8)?, u32_at(ram, first - 4)?);
+    if capacity != 6 || count > 6 {
+        return None;
+    }
+    let mut members = Vec::new();
+    for i in 0..count {
+        let mut record = [0; pk4::SIZE];
+        if !ram.read(first + i * pk4::SIZE as u32, &mut record) {
+            return None;
+        }
+        members.extend(pk4::decode(&record));
+    }
+    Some(PartyReading::Party {
+        game: game.name,
+        members,
+    })
+}
+
 /// Every offset of `needle` in `haystack`.
 pub fn find_all(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
     if needle.is_empty() {
@@ -121,17 +172,37 @@ pub fn find_all(haystack: &[u8], needle: &[u8]) -> Vec<usize> {
 #[derive(Clone, Default)]
 pub struct Emulator(pub Arc<Mutex<platform::Attachment>>);
 
-pub fn poll(emulator: &Emulator) -> FoeReading {
+type Reader<T> = dyn Fn(&dyn Ram, &Game) -> Option<T>;
+
+fn with_game<T>(emulator: &Emulator, read: &Reader<T>) -> Result<T, Missing> {
     let mut attachment = match emulator.0.lock() {
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    platform::poll(&mut attachment)
+    platform::with_game(&mut attachment, read)
+}
+
+pub fn poll(emulator: &Emulator) -> FoeReading {
+    with_game(emulator, &read_foe).unwrap_or_else(|missing| match missing {
+        Missing::Unsupported => FoeReading::Unsupported,
+        Missing::NoEmulator => FoeReading::NoEmulator,
+        Missing::GameNotFound => FoeReading::GameNotFound,
+        Missing::GameLoading(game) => FoeReading::GameLoading { game },
+    })
+}
+
+pub fn poll_party(emulator: &Emulator) -> PartyReading {
+    with_game(emulator, &read_party).unwrap_or_else(|missing| match missing {
+        Missing::Unsupported => PartyReading::Unsupported,
+        Missing::NoEmulator => PartyReading::NoEmulator,
+        Missing::GameNotFound => PartyReading::GameNotFound,
+        Missing::GameLoading(game) => PartyReading::GameLoading { game },
+    })
 }
 
 #[cfg(windows)]
 mod platform {
-    use super::{find_all, header_matches, read_foe, FoeReading, Ram, GAMES, HEADER, RAM_SIZE};
+    use super::{find_all, header_matches, Missing, Ram, Reader, GAMES, HEADER, RAM_SIZE};
     use std::time::{Duration, Instant};
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
@@ -272,7 +343,11 @@ mod platform {
         found
     }
 
-    fn read_candidates(process: &Process, candidates: &[(usize, usize)]) -> Option<FoeReading> {
+    fn read_candidates<T>(
+        process: &Process,
+        candidates: &[(usize, usize)],
+        read: &Reader<T>,
+    ) -> Option<Result<T, Missing>> {
         let mut loading = None;
         for &(base, game) in candidates {
             let ram = DsRam { process, base };
@@ -280,50 +355,50 @@ mod platform {
             if !header_matches(&ram, game) {
                 continue;
             }
-            match read_foe(&ram, game) {
-                Some(reading) => return Some(reading),
-                None => loading = Some(FoeReading::GameLoading { game: game.name }),
+            match read(&ram, game) {
+                Some(value) => return Some(Ok(value)),
+                None => loading = Some(Err(Missing::GameLoading(game.name))),
             }
         }
         loading
     }
 
-    pub fn poll(at: &mut Attachment) -> FoeReading {
+    pub fn with_game<T>(at: &mut Attachment, read: &Reader<T>) -> Result<T, Missing> {
         if !matches!(&at.process, Some((_, p)) if p.alive()) {
             *at = Attachment::default();
             let Some(pid) = find_desmume() else {
-                return FoeReading::NoEmulator;
+                return Err(Missing::NoEmulator);
             };
             let handle = unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, 0, pid) };
             if handle.is_null() {
-                return FoeReading::NoEmulator;
+                return Err(Missing::NoEmulator);
             }
             at.process = Some((pid, Process(handle)));
         }
         let process = &at.process.as_ref().expect("attached above").1;
-        if let Some(reading) = read_candidates(process, &at.candidates) {
-            return reading;
+        if let Some(result) = read_candidates(process, &at.candidates, read) {
+            return result;
         }
         // Scanning takes a moment, so a game that is not loaded yet is
         // looked for again only every few seconds.
         if at.last_scan.is_some_and(|t| t.elapsed() < RESCAN_AFTER) {
-            return FoeReading::GameNotFound;
+            return Err(Missing::GameNotFound);
         }
         at.last_scan = Some(Instant::now());
         at.candidates = scan(process);
-        read_candidates(process, &at.candidates).unwrap_or(FoeReading::GameNotFound)
+        read_candidates(process, &at.candidates, read).unwrap_or(Err(Missing::GameNotFound))
     }
 }
 
 #[cfg(not(windows))]
 mod platform {
-    use super::FoeReading;
+    use super::{Missing, Reader};
 
     #[derive(Default)]
     pub struct Attachment;
 
-    pub fn poll(_: &mut Attachment) -> FoeReading {
-        FoeReading::Unsupported
+    pub fn with_game<T>(_: &mut Attachment, _: &Reader<T>) -> Result<T, Missing> {
+        Err(Missing::Unsupported)
     }
 }
 
@@ -416,6 +491,27 @@ mod tests {
             let start = std::time::Instant::now();
             println!("poll: {:?} ({:?})", poll(&emulator), start.elapsed());
         }
+        println!("party: {:?}", poll_party(&emulator));
+    }
+
+    #[test]
+    fn reads_the_party_and_skips_invalid_records() {
+        let mut ram = hgss_ram(0x2800);
+        let first = VERSION + PARTY;
+        ram.put(first - 8, &6u32.to_le_bytes());
+        ram.put(first - 4, &2u32.to_le_bytes());
+        let mon = pk4::tests::sample();
+        ram.put(first, &pk4::tests::encode(0x0BAD_F00D, &mon));
+        ram.put(first + pk4::SIZE as u32, &[0xAB; pk4::SIZE]);
+        assert_eq!(
+            read_party(&ram, &GAMES[0]),
+            Some(PartyReading::Party {
+                game: GAMES[0].name,
+                members: vec![mon]
+            })
+        );
+        ram.put(first - 4, &7u32.to_le_bytes());
+        assert_eq!(read_party(&ram, &GAMES[0]), None);
     }
 
     #[test]

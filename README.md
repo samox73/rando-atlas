@@ -62,6 +62,8 @@ The root Cargo workspace puts build output under `target/`. The parser is its de
 
 For the local WSL environment, `scripts/build-linux.sh` and `scripts/build-windows.sh` build standalone binaries into `artifacts/` after `npm run build`. The Windows script uses `cargo-xwin`, the Rust MSVC target, and clang/lld/llvm. These helper scripts use a Cargo cache under the Linux user's home to avoid slow compilation on a Windows mount.
 
+On this machine, double-click `build.cmd` (or run `build.cmd nopause`) to rebuild `artifacts/Rando-Atlas.exe` in one step: it runs `npm run build` with the bundled Node in `../.rando-tools`, then `scripts/build-windows.sh` through WSL. Close the app first; the script refuses to run while it is open.
+
 ## Parser CLI and verification
 
 ```sh
@@ -105,5 +107,5 @@ The screen OCR fallback (under "Screen OCR (other emulators)") captures a user-s
 
 The scanner shows the processed name crop and raw readings. Inferred dictionary matches open automatically without manual confirmation. Sprite comparison remains a planned fallback, not part of this OCR pass.
 
-The collapsible Weaknesses section below the party shows the maximum incoming type multiplier among its members for each of the 17 Gen IV types. It updates with party changes and applies logged type-chart replacements. Hover a cell to see the members responsible for the maximum. Abilities, held items and situational battle effects are excluded.
+The Party tab lists your members (right-click any Pokémon to add it), or, in the desktop app, reads them and their moves from a running DeSmuME (US HeartGold/SoulSilver; "Keep in sync" re-reads every 3 seconds, and Hidden Power gets its real type from the IVs). It shows four move slots for each member; suggestions are its level-up, egg and TM/HM moves, and `Hidden Power Fire`-style names set Hidden Power's type. Its type coverage table shows, for each of the 17 Gen IV types, the minimum incoming multiplier among members (your best answer to that type, so a weak cell is a gap no member covers) and the number of damaging moves of that type the party knows, which is what matters against Wonder Guard. It applies logged type-chart replacements; move types come from the Gen IV reference data. Abilities, held items and situational battle effects are excluded.
 

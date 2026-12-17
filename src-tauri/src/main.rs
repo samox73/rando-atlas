@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod emulator;
+mod pk4;
 
 #[tauri::command]
 async fn read_foe(
@@ -8,6 +9,16 @@ async fn read_foe(
 ) -> Result<emulator::FoeReading, String> {
     let emulator = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || emulator::poll(&emulator))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn read_party(
+    state: tauri::State<'_, emulator::Emulator>,
+) -> Result<emulator::PartyReading, String> {
+    let emulator = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || emulator::poll_party(&emulator))
         .await
         .map_err(|e| e.to_string())
 }
@@ -28,7 +39,8 @@ fn main() {
             export_json,
             scan_monitors,
             scan_capture,
-            read_foe
+            read_foe,
+            read_party
         ])
         .run(tauri::generate_context!())
         .expect("Unable to start Rando Atlas");

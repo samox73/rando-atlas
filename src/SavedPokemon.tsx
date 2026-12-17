@@ -7,15 +7,26 @@ import {
 } from "react";
 import type { Dataset, Pokemon } from "./model";
 import { PokemonSprite } from "./PokemonSprite";
-import { partyEffectiveness, multiplierText } from "./type-effectiveness";
-type Saved = { favorites: string[]; party: string[] };
+type Saved = {
+  favorites: string[];
+  party: string[];
+  /** Four move slots per Pokémon, kept when it leaves the party. */
+  moves: Record<string, string[]>;
+};
 type State = Saved & {
-  toggle: (kind: keyof Saved, name: string) => void;
+  toggle: (kind: "favorites" | "party", name: string) => void;
+  setMoves: (name: string, moves: string[]) => void;
+  setParty: (party: string[], moves: Record<string, string[]>) => void;
   pokemon: Pokemon[];
   notes: string[];
   open: (name: string) => void;
 };
 const Context = createContext<State | null>(null);
+export const useSaved = () => useContext(Context)!;
+const moveSlots = (list: unknown) =>
+  Array.from({ length: 4 }, (_, i) =>
+    Array.isArray(list) && typeof list[i] === "string" ? list[i] : "",
+  );
 export const savedRunKey = (data: Dataset | null) =>
   "atlas-saved-v1:" +
   JSON.stringify([data?.game ?? "", data?.seed ?? "", data?.settings ?? ""]);
@@ -39,9 +50,14 @@ export function SavedPokemonProvider({
       return {
         favorites: clean(value?.favorites),
         party: clean(value?.party).slice(0, 6),
+        moves: Object.fromEntries(
+          Object.entries(
+            value?.moves && typeof value.moves === "object" ? value.moves : {},
+          ).map(([name, list]) => [name, moveSlots(list)]),
+        ),
       };
     } catch {
-      return { favorites: [], party: [] };
+      return { favorites: [], party: [], moves: {} };
     }
   });
   const [error, setError] = useState("");
@@ -66,34 +82,55 @@ export function SavedPokemonProvider({
       window.removeEventListener("wheel", close, true);
     };
   }, []);
-  const toggle = (kind: keyof Saved, name: string) => {
-    const list = saved[kind];
-    if (kind === "party" && !list.includes(name) && list.length >= 6) {
-      setError("Your party is full. Remove a Pokémon first.");
-      return;
-    }
-    const next = {
-      ...saved,
-      [kind]: list.includes(name)
-        ? list.filter((n) => n !== name)
-        : [...list, name],
-    };
+  const save = (next: Saved) => {
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
-      setSaved(next);
       setError("");
     } catch {
       setError(
         "Could not save your selection. Local storage is unavailable or full.",
       );
+      return;
     }
+    setSaved(next);
+  };
+  const toggle = (kind: "favorites" | "party", name: string) => {
+    const list = saved[kind];
+    if (kind === "party" && !list.includes(name) && list.length >= 6) {
+      setError("Your party is full. Remove a Pokémon first.");
+      return;
+    }
+    save({
+      ...saved,
+      [kind]: list.includes(name)
+        ? list.filter((n) => n !== name)
+        : [...list, name],
+    });
     setMenu(null);
+  };
+  const setMoves = (name: string, moves: string[]) =>
+    save({ ...saved, moves: { ...saved.moves, [name]: moveSlots(moves) } });
+  /** Replaces the party and the given members' moves, e.g. from the emulator. */
+  const setParty = (party: string[], moves: Record<string, string[]>) => {
+    const next = {
+      ...saved,
+      party: [...new Set(party)].slice(0, 6),
+      moves: {
+        ...saved.moves,
+        ...Object.fromEntries(
+          Object.entries(moves).map(([n, m]) => [n, moveSlots(m)]),
+        ),
+      },
+    };
+    if (JSON.stringify(next) !== JSON.stringify(saved)) save(next);
   };
   return (
     <Context.Provider
       value={{
         ...saved,
         toggle,
+        setMoves,
+        setParty,
         pokemon: data?.pokemon ?? [],
         notes: data?.notes ?? [],
         open,
@@ -187,77 +224,16 @@ export function SaveActions({ name }: { name: string }) {
 }
 export function SavedSidebar() {
   const s = useContext(Context)!;
-  const members = (names: string[]) =>
-    names.flatMap((n) => {
-      const p = s.pokemon.find((p) => p.name === n);
-      return p ? [p] : [];
-    });
-  const party = members(s.party);
-  const weaknesses =
-    party.length === s.party.length ? partyEffectiveness(party, s.notes) : null;
+  const favorites = s.favorites.flatMap((n) => {
+    const p = s.pokemon.find((p) => p.name === n);
+    return p ? [p] : [];
+  });
   return (
     <div className="saved-sidebar">
-      <h4>
-        Party <small>{s.party.length}/6</small>
-      </h4>
-      <div className="party-shortcuts">
-        {members(s.party).map((p) => (
-          <button
-            key={p.name}
-            data-pokemon={p.name}
-            title={p.name}
-            aria-label={`Open ${p.name}`}
-            onClick={() => s.open(p.name)}
-          >
-            <PokemonSprite pokemon={p} />
-          </button>
-        ))}
-      </div>
-      {!s.party.length && (
-        <p className="caption">Right-click a Pokémon to add it.</p>
-      )}
-      <details className="party-weaknesses">
-        <summary>Weaknesses</summary>
-        {!s.party.length ? (
-          <p className="caption">
-            Add Pokémon to your party to see its weaknesses.
-          </p>
-        ) : weaknesses === null ? (
-          <p className="caption">
-            Type matchups are unavailable for one or more party members or
-            logged type-chart changes.
-          </p>
-        ) : (
-          <>
-            <p className="caption">
-              Highest damage multiplier across your party for each attacking
-              type.
-            </p>
-            <div className="party-weakness-grid">
-              {weaknesses.map(({ type, multiplier, pokemon }) => (
-                <div
-                  key={type}
-                  data-party-attack-type={type}
-                  className={`effectiveness-cell ${multiplier === 0 ? "immune" : multiplier > 1 ? "weak" : multiplier < 1 ? "resistant" : "neutral"}`}
-                  title={`${multiplierText(multiplier)}: ${pokemon.join(", ")}`}
-                >
-                  <span className={`type type-${type.toLowerCase()}`}>
-                    {type[0] + type.slice(1).toLowerCase()}
-                  </span>
-                  <strong>{multiplierText(multiplier)}</strong>
-                </div>
-              ))}
-            </div>
-            <p className="caption">
-              Types only; abilities, items and battle effects are excluded.
-            </p>
-          </>
-        )}
-      </details>
       <details>
         <summary>Favorites ({s.favorites.length})</summary>
         <div className="favorite-shortcuts">
-          {members(s.favorites).map((p) => (
+          {favorites.map((p) => (
             <button
               key={p.name}
               data-pokemon={p.name}
