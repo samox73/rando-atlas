@@ -18,6 +18,10 @@ const GLOBAL_POINTER: u32 = 0xBA8;
 const VERSION_POINTER: u32 = 0x20;
 /// First enemy battler (a `BattleMon`), relative to the version pointer.
 const ENEMY_MON: u32 = 0x4_9ED4;
+// HGSS BattleMon records alternate player / enemy, one 0xC0 stride apart.
+// NDS-Ironmon-Tracker's Gen IV stat-stage and personality offsets agree
+// with pret/pokeheartgold include/battle/battle.h (0x18 and 0x68).
+const MON_SIZE: usize = 0xC0;
 const MON_FORM: u32 = 0x26;
 const MON_LEVEL: u32 = 0x34;
 /// The player's first party Pokémon, relative to the version pointer. It is
@@ -54,14 +58,88 @@ pub enum FoeReading {
     /// DeSmuME is running, but no supported game was found in its memory.
     GameNotFound,
     /// The game is loaded but has not set up its state yet (e.g. title screen).
-    GameLoading { game: &'static str },
-    NotInBattle { game: &'static str },
+    GameLoading {
+        game: &'static str,
+    },
+    NotInBattle {
+        game: &'static str,
+    },
     InBattle {
         game: &'static str,
         species: u16,
         form: u8,
         level: u8,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        battle: Option<Box<Battle>>,
     },
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Battle {
+    player: Battler,
+    opponent: Battler,
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+struct Battler {
+    species: u16,
+    form: u8,
+    level: u8,
+    hp: u32,
+    // Both arrays follow Atlas display order, with Speed last.
+    stats: [u16; 6],
+    stages: [i8; 6],
+    types: [u8; 2],
+    moves: [u16; 4],
+    pp: [u8; 4],
+    ivs: [u8; 6],
+    status: u8,
+    ability: u8,
+    item: u16,
+}
+
+fn battler(raw: &[u8]) -> Option<Battler> {
+    let word = |i: usize| u16::from_le_bytes([raw[i], raw[i + 1]]);
+    let dword = |i: usize| u32::from(word(i)) | (u32::from(word(i + 2)) << 16);
+    let max_hp = dword(0x50);
+    let hp = dword(0x4c);
+    let species = word(0);
+    let level = raw[0x34];
+    let moves = [12, 14, 16, 18].map(word);
+    let stats = [max_hp as u16, word(2), word(4), word(8), word(10), word(6)];
+    let pp = [0x2c, 0x2d, 0x2e, 0x2f].map(|i| raw[i]);
+    // Reject transient, partially populated snapshots without losing the
+    // simpler opponent reading. Zero current HP is a valid faint.
+    if !(1..=493).contains(&species)
+        || !(1..=100).contains(&level)
+        || hp > max_hp
+        || max_hp > 999
+        || stats.iter().any(|&v| !(1..=999).contains(&v))
+        || raw[0x19..=0x1f].iter().any(|&v| v > 12)
+        || moves.iter().any(|&m| m > 467)
+        || moves == [0; 4]
+        || pp.iter().any(|&v| v > 64)
+        || raw[0x27] > 123
+        || raw[0x24..=0x25].iter().any(|&v| v > 17)
+    {
+        return None;
+    }
+    let ivs = dword(0x14);
+    Some(Battler {
+        species,
+        level,
+        hp,
+        stats,
+        moves,
+        pp,
+        form: raw[0x26] & 31,
+        types: [raw[0x24], raw[0x25]],
+        stages: [0, 1, 2, 4, 5, 3].map(|i| if i == 0 { 0 } else { raw[0x18 + i] as i8 - 6 }),
+        ivs: [0, 5, 10, 15, 20, 25].map(|shift| ((ivs >> shift) & 31) as u8),
+        status: raw[0x6c],
+        ability: raw[0x27],
+        item: word(0x78),
+    })
 }
 
 #[allow(dead_code)]
@@ -71,9 +149,13 @@ pub enum PartyReading {
     Unsupported,
     NoEmulator,
     GameNotFound,
-    GameLoading { game: &'static str },
+    GameLoading {
+        game: &'static str,
+    },
     Party {
         game: &'static str,
+        /// Party slots the game reports; members holds those that decoded.
+        count: u32,
         members: Vec<PartyMon>,
     },
 }
@@ -100,10 +182,6 @@ fn u32_at(ram: &dyn Ram, offset: u32) -> Option<u32> {
     let mut b = [0; 4];
     ram.read(offset, &mut b).then(|| u32::from_le_bytes(b))
 }
-fn u8_at(ram: &dyn Ram, offset: u32) -> Option<u8> {
-    let mut b = [0; 1];
-    ram.read(offset, &mut b).then(|| b[0])
-}
 
 /// Follows a pointer into main RAM (0x02000000..0x02400000), returning the offset.
 fn main_ram_pointer(ram: &dyn Ram, at: u32) -> Option<u32> {
@@ -126,15 +204,21 @@ pub fn read_foe(ram: &dyn Ram, game: &Game) -> Option<FoeReading> {
     if !matches!(status, 0x2100 | 0x2101) {
         return Some(FoeReading::NotInBattle { game: game.name });
     }
-    let mon = base + ENEMY_MON;
-    if mon + MON_LEVEL >= RAM_SIZE {
+    // Fetch both active battlers together, independent of stored party order.
+    let mut pair = [0u8; MON_SIZE * 2];
+    if !ram.read(base + ENEMY_MON - MON_SIZE as u32, &mut pair) {
         return None;
     }
+    let (own, foe) = pair.split_at(MON_SIZE);
+    let battle = battler(own)
+        .zip(battler(foe))
+        .map(|(player, opponent)| Box::new(Battle { player, opponent }));
     Some(FoeReading::InBattle {
         game: game.name,
-        species: u16_at(ram, mon)?,
-        form: u8_at(ram, mon + MON_FORM)? & 0x1F,
-        level: u8_at(ram, mon + MON_LEVEL)?,
+        species: u16::from_le_bytes([foe[0], foe[1]]),
+        form: foe[MON_FORM as usize] & 0x1F,
+        level: foe[MON_LEVEL as usize],
+        battle,
     })
 }
 
@@ -157,6 +241,7 @@ pub fn read_party(ram: &dyn Ram, game: &Game) -> Option<PartyReading> {
     }
     Some(PartyReading::Party {
         game: game.name,
+        count,
         members,
     })
 }
@@ -369,7 +454,8 @@ mod platform {
             let Some(pid) = find_desmume() else {
                 return Err(Missing::NoEmulator);
             };
-            let handle = unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, 0, pid) };
+            let handle =
+                unsafe { OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, 0, pid) };
             if handle.is_null() {
                 return Err(Missing::NoEmulator);
             }
@@ -433,7 +519,10 @@ mod tests {
         let mut ram = Fake(vec![0; RAM_SIZE as usize]);
         ram.put(HEADER, GAMES[0].header);
         ram.put(GLOBAL_POINTER, &(0x0200_0000 | GLOBAL).to_le_bytes());
-        ram.put(GLOBAL + VERSION_POINTER, &(0x0200_0000 | VERSION).to_le_bytes());
+        ram.put(
+            GLOBAL + VERSION_POINTER,
+            &(0x0200_0000 | VERSION).to_le_bytes(),
+        );
         ram.put(BATTLE_STATUS, &status.to_le_bytes());
         let mon = VERSION + ENEMY_MON;
         ram.put(mon, &216u16.to_le_bytes());
@@ -455,9 +544,44 @@ mod tests {
                 game: game.name,
                 species: 216,
                 form: 2,
-                level: 17
+                level: 17,
+                battle: None,
             })
         );
+    }
+
+    #[test]
+    fn active_pair_is_independent_of_party_order_and_validated() {
+        let mut ram = hgss_ram(0x2101);
+        let enemy = VERSION + ENEMY_MON;
+        let player = enemy - MON_SIZE as u32;
+        for (addr, id) in [(player, 94u16), (enemy, 149)] {
+            ram.put(addr, &id.to_le_bytes());
+            ram.put(addr + 2, &[50, 0, 60, 0, 90, 0, 70, 0, 80, 0]);
+            ram.put(addr + 12, &58u16.to_le_bytes());
+            ram.put(addr + 0x18, &[6, 5, 6, 8, 7, 6, 6, 6]);
+            ram.put(addr + 0x24, &[7, 3, 0, 26]);
+            ram.put(addr + 0x2c, &[9]);
+            ram.put(addr + 0x34, &[34]);
+            ram.put(addr + 0x4c, &87u32.to_le_bytes());
+            ram.put(addr + 0x50, &106u32.to_le_bytes());
+        }
+        let read = |r: &Fake| match read_foe(r, &GAMES[0]) {
+            Some(FoeReading::InBattle { battle, .. }) => battle,
+            _ => panic!("missing opponent"),
+        };
+        let battle = read(&ram).unwrap();
+        assert_eq!(battle.opponent.species, 149);
+        assert_eq!(battle.player.species, 94);
+        assert_eq!(battle.player.stats, [106, 50, 60, 70, 80, 90]);
+        assert_eq!(battle.player.stages, [0, -1, 0, 1, 0, 2]);
+        assert_eq!(battle.player.moves[0], 58);
+        assert_eq!(battle.player.pp[0], 9);
+        ram.put(player, &25u16.to_le_bytes());
+        ram.put(player + 0x4c, &0u32.to_le_bytes());
+        assert_eq!(read(&ram).unwrap().player.species, 25);
+        ram.put(player + 0x4c, &107u32.to_le_bytes());
+        assert!(read(&ram).is_none());
     }
 
     #[test]
@@ -507,6 +631,7 @@ mod tests {
             read_party(&ram, &GAMES[0]),
             Some(PartyReading::Party {
                 game: GAMES[0].name,
+                count: 2,
                 members: vec![mon]
             })
         );
@@ -521,6 +646,7 @@ mod tests {
             species: 216,
             form: 0,
             level: 17,
+            battle: None,
         })
         .unwrap();
         assert_eq!(

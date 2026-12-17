@@ -1,5 +1,22 @@
 // Foe detection from emulator memory (see src-tauri/src/emulator.rs).
 
+export type Battler = {
+  species: number;
+  form: number;
+  level: number;
+  hp: number;
+  stats: number[];
+  stages: number[];
+  types: number[];
+  moves: number[];
+  pp: number[];
+  ivs: number[];
+  ability: number;
+  item: number;
+  status: number;
+};
+export type Battle = { player: Battler; opponent: Battler };
+
 export type FoeReading =
   | { state: "unsupported" }
   | { state: "no-emulator" }
@@ -12,6 +29,7 @@ export type FoeReading =
       species: number;
       form: number;
       level: number;
+      battle?: Battle;
     };
 
 // Gen IV form numbers mapped to ZX's names for alternate forms. Form 0 is the
@@ -52,6 +70,33 @@ export const idleTracker: FoeTracker = {
 // once the battle has run for a moment and two polls in a row agree.
 export const settleMs = 1000;
 
+/** Navigation is edge-triggered, live HP and PP are not. Require two polls
+ * of the same active pair, without tying it to the saved party or its order. */
+export function stablePair(
+  previous: Battle | undefined,
+  reading: FoeReading,
+  tracker: FoeTracker,
+) {
+  if (
+    reading.state !== "in-battle" ||
+    !reading.battle ||
+    !previous ||
+    !tracker.shown ||
+    tracker.shown !== tracker.candidate
+  )
+    return undefined;
+  const { player, opponent } = reading.battle;
+  const same = (a: Battler, b: Pick<Battler, "species" | "form" | "level">) =>
+    a.species === b.species && a.form === b.form && a.level === b.level;
+  if (
+    !same(opponent, reading) ||
+    !same(previous.player, player) ||
+    !same(previous.opponent, opponent)
+  )
+    return undefined;
+  return reading.battle;
+}
+
 export function trackFoe(
   tracker: FoeTracker,
   reading: FoeReading,
@@ -66,7 +111,7 @@ export function trackFoe(
     reading.level <= 100;
   if (!valid || now - battleSince < settleMs)
     return { tracker: { ...tracker, battleSince, candidate: null } };
-  const key = `${reading.species}/${reading.form}`;
+  const key = `${reading.species}/${reading.form}/${reading.level}`;
   if (key !== tracker.candidate)
     return { tracker: { ...tracker, battleSince, candidate: key } };
   if (key === tracker.shown) return { tracker };

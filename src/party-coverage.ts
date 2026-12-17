@@ -43,6 +43,8 @@ export type PartyReading =
   | {
       state: "party";
       game: string;
+      /** Party slots the game reports; members holds those that decoded. */
+      count?: number;
       members: {
         species: number;
         form: number;

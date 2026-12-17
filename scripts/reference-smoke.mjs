@@ -24,7 +24,7 @@ async function search(name, result = name) {
   await page.getByLabel("Search everything").fill(name);
   await page
     .locator(".search-results")
-    .getByRole("button", { name: result, exact: true })
+    .getByRole("option", { name: result, exact: true })
     .click();
   await heading(result);
 }
@@ -35,14 +35,34 @@ try {
     .setInputFiles(native ? process.env.RANDO_TEST_LOG : ".preview/run.json");
   await page.waitForSelector("tbody tr");
   await search("Bulbasaur");
-  assert.equal(await page.locator(".effectiveness-cell").count(), 17);
-  const matchup = (type) =>
-    page
-      .locator(`.effectiveness-cell[data-attack-type="${type}"] strong`)
-      .innerText();
-  assert.equal(await matchup("FIRE"), "2×");
-  assert.equal(await matchup("GRASS"), "0.25×");
-  assert.equal(await matchup("GROUND"), "1×");
+  // Each attacking type is listed once, in the group for its multiplier. The
+  // neutral group is a disclosure; expand it to count all 17.
+  const effect = page.locator(".type-effectiveness");
+  const neutral = effect.locator("details.effect-group");
+  await neutral.locator("summary").click();
+  assert.equal(await effect.locator("[data-attack-type]").count(), 17);
+  assert.equal(
+    new Set(
+      await effect
+        .locator("[data-attack-type]")
+        .evaluateAll((els) => els.map((e) => e.dataset.attackType)),
+    ).size,
+    17,
+  );
+  /** The group a type is listed under: its multiplier as shown and heading. */
+  const matchup = async (type) => {
+    const group = effect.locator(".effect-group", {
+      has: page.locator(`[data-attack-type="${type}"]`),
+    });
+    return [
+      await group.locator(".mult").innerText(),
+      await group.locator("strong").first().innerText(),
+    ].join(" ");
+  };
+  assert.equal(await matchup("FIRE"), "2× Weakness");
+  assert.equal(await matchup("GRASS"), "¼× Double resistance");
+  assert.equal(await matchup("WATER"), "½× Resistance");
+  assert.equal(await matchup("GROUND"), "1× Neutral");
   await page.getByRole("button", { name: "Heatproof", exact: true }).click();
   await heading("Heatproof");
   assert.match(
@@ -85,8 +105,12 @@ try {
   });
   await close();
   await search("Charizard");
-  assert.equal(await matchup("ROCK"), "4×");
-  assert.equal(await matchup("GROUND"), "0×");
+  assert.equal(await matchup("ROCK"), "4× Double weakness");
+  assert.equal(await matchup("GROUND"), "0× Immunity");
+  assert.equal(
+    await effect.locator(".effect-group").first().getAttribute("data-multiplier"),
+    "4",
+  );
   await page.screenshot({
     path: native
       ? ".preview/type-effectiveness-native.png"
@@ -94,8 +118,8 @@ try {
   });
   await close();
   await search("Metagross");
-  assert.equal(await matchup("GHOST"), "2×");
-  assert.equal(await matchup("DARK"), "2×");
+  assert.equal(await matchup("GHOST"), "2× Weakness");
+  assert.equal(await matchup("DARK"), "2× Weakness");
   await page.locator(".type-chart-notes summary").click();
   assert.match(
     await page.locator(".type-chart-notes").innerText(),
@@ -123,7 +147,7 @@ try {
   await close();
   await search("faint attack", "Feint Attack");
   await close();
-  await page.getByLabel("Clear search").click();
+  assert.equal(await page.getByLabel("Search everything").inputValue(), "");
   await page
     .locator(".sidebar nav button")
     .filter({ hasText: /^Moves/ })
@@ -159,7 +183,7 @@ try {
     .fill(trainer.name + " #" + trainer.id);
   await page
     .locator(".search-results")
-    .getByRole("button", {
+    .getByRole("option", {
       name: trainer.name + " #" + trainer.id,
       exact: true,
     })

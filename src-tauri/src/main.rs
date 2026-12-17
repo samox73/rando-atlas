@@ -2,6 +2,7 @@
 
 mod emulator;
 mod pk4;
+mod watcher;
 
 #[tauri::command]
 async fn read_foe(
@@ -34,7 +35,14 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(emulator::Emulator::default())
+        .manage(watcher::Placements::default())
+        .setup(|app| {
+            watcher::show_main(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(watcher::window_event)
         .invoke_handler(tauri::generate_handler![
+            watcher::watcher_window,
             parse_log,
             export_json,
             scan_monitors,

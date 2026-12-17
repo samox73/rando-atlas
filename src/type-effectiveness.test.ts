@@ -88,3 +88,27 @@ describe("Incoming type effectiveness", () => {
     expect(changed.unsupported).toEqual([]);
   });
 });
+
+describe("Grouped incoming effectiveness", () => {
+  it("lists all 17 types once, strongest weakness first, neutral last", async () => {
+    const { groupMatchups, multiplierText } = await import(
+      "./type-effectiveness"
+    );
+    const groups = groupMatchups(
+      incomingEffectiveness(["FIRE", "FLYING"], runTypeChart([]).chart)!,
+    );
+    expect(groups.flatMap((g) => g.types).sort()).toEqual(
+      [...attackTypes].sort(),
+    );
+    expect(groups.map((g) => g.multiplier)).toEqual([4, 2, 0.5, 0.25, 0, 1]);
+    expect(groups[0]).toMatchObject({ heading: "Double weakness", types: ["ROCK"] });
+    expect(groups.find((g) => g.multiplier === 0)!.types).toEqual(["GROUND"]);
+    expect(multiplierText(0.25)).toBe("¼×");
+    expect(multiplierText(0.5)).toBe("½×");
+    const normal = groupMatchups(
+      incomingEffectiveness(["NORMAL"], runTypeChart([]).chart)!,
+    );
+    // Empty groups are omitted.
+    expect(normal.map((g) => g.multiplier)).toEqual([2, 0, 1]);
+  });
+});

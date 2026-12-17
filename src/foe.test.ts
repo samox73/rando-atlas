@@ -91,3 +91,17 @@ it("ignores implausible readings", () => {
     ]),
   ).toEqual([]);
 });
+
+it("recognizes a same-species switch only after two readings at the new level", () => {
+  expect(
+    run([
+      [0, battle(1)],
+      [1000, battle(1)],
+      [1500, battle(1)],
+      [2000, battle(1, 25)],
+      [2500, battle(1)],
+      [3000, battle(1, 30)],
+      [3500, battle(1, 30)],
+    ]),
+  ).toEqual([1, 1]);
+});

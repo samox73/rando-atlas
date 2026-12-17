@@ -276,7 +276,7 @@ export function ReferenceDetail({
         </section>
       )}
       <section>
-        <details className="reference-appearances">
+        <details className="reference-appearances" data-section="appearances">
           <summary>
             Trainer appearances <span className="count">{trainers.length}</span>
           </summary>

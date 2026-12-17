@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Rando Atlas",
+        "visible": false,
         "theme": "Dark",
         "backgroundColor": "#1e2326",
         "width": 1440,

@@ -3,11 +3,22 @@ import {
   SavedPokemonProvider,
   SavedSidebar,
   SaveActions,
+  QuickSaveActions,
   savedRunKey,
 } from "./SavedPokemon";
 import { EvolutionFamily } from "./EvolutionFamily";
 import { PartyPage } from "./Party";
-import { useState, useRef, useEffect, useMemo, type ReactNode } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
+import { useNavigation } from "./useNavigation";
+import type { Tab } from "./navigation";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   useReactTable,
@@ -38,6 +49,10 @@ import {
   Plus,
   Compass,
   Shield,
+  ChevronDown,
+  ChevronUp,
+  ListFilter,
+  Rows3,
 } from "lucide-react";
 import {
   type Dataset,
@@ -45,13 +60,29 @@ import {
   type Item,
   type Entity,
   type Bounds,
+  type MoveSource,
   statNames,
   total,
   matches,
   normalize,
   filterPokemon,
   locations,
+  machineMoves,
+  itemMatches,
+  moveMatches,
+  moveSources,
 } from "./model";
+import {
+  type CatalogTab,
+  type Filters,
+  activeBounds,
+  activeCount,
+  clearFilters,
+  emptyBounds,
+  filterSummary,
+  emptyFilters,
+  setFilter,
+} from "./filters";
 import { datasetSchema } from "./schema";
 import { PokemonSprite } from "./PokemonSprite";
 import { TypeEffectiveness } from "./TypeEffectiveness";
@@ -60,16 +91,6 @@ import { ReferenceDetail } from "./ReferenceDetail";
 import { ReferenceBrowser } from "./ReferenceBrowser";
 import { moves, abilities, getMove } from "./reference";
 
-type Tab =
-  | "pokemon"
-  | "party"
-  | "locations"
-  | "items"
-  | "trainers"
-  | "journal"
-  | "moves"
-  | "abilities";
-const emptyBounds = (): Bounds => Array.from({ length: 7 }, () => ["", ""]);
 const title = (s: string) =>
   s.toLowerCase().replace(/(^|[ /-])\S/g, (c) => c.toUpperCase());
 const types = [
@@ -111,31 +132,95 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [tab, setTab] = useState<Tab>("pokemon");
-  const [query, setQuery] = useState("");
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [bounds, setBounds] = useState<Bounds>(emptyBounds);
-  const [type, setType] = useState("");
-  const [category, setCategory] = useState("");
+  // Global lookup: its own query, shown inline above the catalog or, with
+  // Ctrl+K, as an overlay. It never filters a catalog.
+  const [searchMode, setSearchMode] = useState<"inline" | "overlay" | null>(null);
+  const [lookup, setLookup] = useState("");
+  const overlay = searchMode === "overlay";
+  const searchOpen = searchMode !== null;
+  /** The keyboard-active search option, or -1. */
+  const [activeOption, setActiveOption] = useState(-1);
+  /** Result groups showing every match instead of the first five. */
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const changeLookup = (value: string) => {
+    setLookup(value);
+    setActiveOption(-1);
+    setExpanded([]);
+  };
+  /** The control that opened the search panel, focused again when it closes. */
+  const searchReturn = useRef<HTMLElement | null>(null);
+  const [searchFocus, setSearchFocus] = useState(0);
+  // Catalog filters, kept per tab until cleared or another run loads.
+  const [filters, setFilters] = useState<Filters>(emptyFilters);
+  const updateFilter = <K extends CatalogTab>(
+    tab: K,
+    patch: Partial<Filters[K]>,
+  ) => setFilters((f) => setFilter(f, tab, patch));
+  const pf = filters.pokemon;
+  const bounds = pf.bounds;
+  const setBounds = (update: (b: Bounds) => Bounds) =>
+    setFilters((f) =>
+      setFilter(f, "pokemon", { bounds: update(f.pokemon.bounds) }),
+    );
+  const [statsOpen, setStatsOpen] = useState(() => window.innerHeight >= 860);
+  const [compact, setCompact] = useState(() => {
+    try {
+      return localStorage.getItem("atlas-density") === "compact";
+    } catch {
+      return false;
+    }
+  });
   const [sorting, setSorting] = useState<SortingState>([
     { id: "spatt", desc: true },
     { id: "speed", desc: true },
   ]);
-  const [history, setHistory] = useState<Entity[]>([]);
+  // Only reset on changes to results, never when returning from a detail.
+  useLayoutEffect(() => {
+    document.querySelector('[data-scroll-key="pokemon-table"]')?.scrollTo(0, 0);
+  }, [pf, sorting]);
+  useLayoutEffect(() => {
+    document.querySelector('[data-scroll-key="reference-table"]')?.scrollTo(0, 0);
+  }, [filters.moves]);
   const [compare, setCompare] = useState<number[]>([]);
-  const [comparing, setComparing] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const searchBox = useRef<HTMLDivElement>(null);
   const scanner = useRef<{ stop: () => void }>(null);
   const importLock = useRef(false);
-  const selected = history.at(-1);
-  const modalOpen = Boolean(selected || comparing);
+  const nav = useNavigation(
+    () =>
+      searchBox.current?.contains(document.activeElement)
+        ? searchReturn.current
+        : null,
+    () => {
+      setSearchMode(null);
+      searchReturn.current = null;
+    },
+  );
+  const view = nav.view;
+  const tab = view.tab;
+  const selected = view.kind === "detail" ? view.entity : undefined;
+  const comparing = view.kind === "compare" ? view.ids : null;
+  const modalOpen = view.kind !== "catalog";
   const typeRules = useMemo(() => runTypeChart(data?.notes ?? []), [data]);
+  const closeSearch = (restoreFocus = true, clear = true) => {
+    setSearchMode(null);
+    setActiveOption(-1);
+    if (clear) changeLookup("");
+    const target = searchReturn.current;
+    searchReturn.current = null;
+    if (restoreFocus && target?.isConnected)
+      target.focus({ preventScroll: true });
+  };
+  /** A deliberate visit to a detail page. */
   const open = (entity: Entity) => {
-    scanner.current?.stop();
-    setHistory((h) => [...h, entity]);
-    setSearchOpen(false);
-    setComparing(false);
+    nav.navigate((here) => ({ kind: "detail", tab: here.tab, entity }));
+    setSearchMode(null);
+    changeLookup("");
+    searchReturn.current = null;
+  };
+  const closeDetail = () => {
+    nav.close();
   };
   const link = (kind: Entity["kind"], key: string, label?: string) => (
     <button
@@ -175,13 +260,11 @@ export default function App() {
       setData(parsed);
       setFileName(name);
       scanner.current?.stop();
-      setHistory([]);
+      nav.reset("pokemon");
+      setSearchMode(null);
+      changeLookup("");
       setCompare([]);
-      setQuery("");
-      setBounds(emptyBounds());
-      setType("");
-      setCategory("");
-      setTab("pokemon");
+      setFilters(emptyFilters());
       setNotice(
         parsed.warnings.length || parsed.unparsed.length
           ? "Some records need review. See the Run journal import report."
@@ -228,32 +311,121 @@ export default function App() {
       /* A failed cache never blocks a fresh import. */
     }
   }, []);
+  // Ctrl/Cmd+K opens search anywhere. Escape dismisses only the uppermost
+  // layer: a context menu (SavedPokemon handles it first and cancels the
+  // event), then the search panel, then the detail or comparison view.
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyHandler.current = (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k") {
+      if (!data) return;
+      e.preventDefault();
+      const active = document.activeElement as HTMLElement | null;
+      if (!searchBox.current?.contains(active))
+        searchReturn.current =
+          active && active !== document.body ? active : null;
+      if (!overlay) changeLookup("");
+      setSearchMode("overlay");
+      setSearchFocus((n) => n + 1);
+      return;
+    }
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (searchOpen) {
+      e.preventDefault();
+      closeSearch();
+    } else if (modalOpen) {
+      e.preventDefault();
+      closeDetail();
+    }
+  };
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
-        e.preventDefault();
-        searchInput.current?.focus();
-      }
-      if (e.key === "Escape") {
-        scanner.current?.stop();
-        setHistory([]);
-        setComparing(false);
-        setSearchOpen(false);
-      }
-    };
+    const key = (e: KeyboardEvent) => keyHandler.current(e);
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, []);
+  useEffect(() => {
+    if (searchFocus) searchInput.current?.focus({ preventScroll: true });
+  }, [searchFocus]);
+  // A click outside the search panel dismisses it. The inline box keeps its
+  // text so focusing it again shows the same results.
+  const outsideClick = useRef<(e: MouseEvent) => void>(() => {});
+  outsideClick.current = (e) => {
+    if (!searchOpen || searchBox.current?.contains(e.target as Node)) return;
+    closeSearch(false, overlay);
+  };
+  useEffect(() => {
+    const down = (e: MouseEvent) => outsideClick.current(e);
+    document.addEventListener("mousedown", down);
+    return () => document.removeEventListener("mousedown", down);
+  }, []);
+  // Keep the keyboard-active option in view.
+  useEffect(() => {
+    if (activeOption >= 0)
+      document
+        .getElementById("search-option-" + activeOption)
+        ?.scrollIntoView({ block: "nearest" });
+  }, [activeOption, expanded]);
   const allLocations = useMemo(() => (data ? locations(data) : []), [data]);
+  const machines = useMemo(() => machineMoves(data?.items ?? []), [data]);
   const filtered = useMemo(
-    () => filterPokemon(data?.pokemon ?? [], query, type, bounds),
-    [data, query, type, bounds],
+    () =>
+      filterPokemon(data?.pokemon ?? [], pf.text, pf.type, bounds, {
+        machines,
+        source: pf.source,
+      }),
+    [data, pf.text, pf.type, pf.source, bounds, machines],
+  );
+  /** Why each listed Pokémon matched a move filter, e.g. "Fire Blast · TM20". */
+  const moveHints = useMemo(() => {
+    const hints = new Map<string, string>();
+    if (!pf.text.trim()) return hints;
+    for (const p of filtered) {
+      if (!pf.source && matches(p.name, pf.text)) continue;
+      const found = moveMatches(p, pf.text, machines, pf.source);
+      if (found.length)
+        hints.set(
+          p.name,
+          found
+            .slice(0, 2)
+            .map((m) => m.move + " · " + m.via)
+            .join(", ") + (found.length > 2 ? ` +${found.length - 2}` : ""),
+        );
+    }
+    return hints;
+  }, [filtered, pf.text, pf.source, machines]);
+  const locationsShown = useMemo(
+    () => allLocations.filter((l) => matches(l, filters.locations.text)),
+    [allLocations, filters.locations],
+  );
+  const trainersShown = useMemo(
+    () =>
+      (data?.trainers ?? []).filter((t) =>
+        matches(t.name + " #" + t.id, filters.trainers.text),
+      ),
+    [data, filters.trainers],
+  );
+  const itemsShown = useMemo(
+    () =>
+      (data?.items ?? []).filter(
+        (i) =>
+          itemMatches(i, filters.items.text) &&
+          (!filters.items.category || i.category === filters.items.category),
+      ),
+    [data, filters.items],
   );
   const pokemonByName = useMemo(
     () => new Map(data?.pokemon.map((p) => [normalize(p.name), p])),
     [data],
   );
-  const toggleCompare = (id: number) =>
+  /** A Pokémon that could not be compared because four are selected. */
+  const [compareBlocked, setCompareBlocked] = useState("");
+  const toggleCompare = (id: number) => {
+    if (!compare.includes(id) && compare.length >= 4) {
+      setCompareBlocked(
+        title(data?.pokemon.find((p) => p.id === id)?.name ?? ""),
+      );
+      return;
+    }
+    setCompareBlocked("");
     setCompare((c) =>
       c.includes(id)
         ? c.filter((i) => i !== id)
@@ -261,7 +433,17 @@ export default function App() {
           ? [...c, id]
           : c,
     );
+  };
+  const pokemonById = useMemo(
+    () => new Map(data?.pokemon.map((p) => [p.id, p])),
+    [data],
+  );
   const statIds = ["hp", "attack", "defense", "spatt", "spdef", "speed"];
+  // Cells read changing values through this ref. Rebuilding the column
+  // definitions would give every cell a new component type, remounting the
+  // rows and dropping keyboard focus (e.g. after ticking Compare).
+  const live = useRef({ compare, moveHints, toggleCompare, open });
+  live.current = { compare, moveHints, toggleCompare, open };
   const columns = useMemo<ColumnDef<Pokemon>[]>(
     () => [
       {
@@ -271,10 +453,15 @@ export default function App() {
         cell: ({ row }) => (
           <input
             type="checkbox"
-            aria-label={"Compare " + row.original.name}
-            checked={compare.includes(row.original.id)}
-            disabled={compare.length >= 4 && !compare.includes(row.original.id)}
-            onChange={() => toggleCompare(row.original.id)}
+            aria-label={"Compare " + title(row.original.name)}
+            aria-describedby={
+              live.current.compare.length >= 4 &&
+              !live.current.compare.includes(row.original.id)
+                ? "compare-limit"
+                : undefined
+            }
+            checked={live.current.compare.includes(row.original.id)}
+            onChange={() => live.current.toggleCompare(row.original.id)}
           />
         ),
       },
@@ -291,14 +478,26 @@ export default function App() {
         accessorKey: "name",
         header: "Pokémon",
         cell: ({ row }) => (
+          <div className="name-cell">
           <button
             data-pokemon={row.original.name}
             className="pokemon-name"
-            onClick={() => open({ kind: "pokemon", key: row.original.name })}
+            onClick={() =>
+              live.current.open({ kind: "pokemon", key: row.original.name })
+            }
           >
             <PokemonSprite pokemon={row.original} />
-            {title(row.original.name)}
+            <span>
+              {title(row.original.name)}
+              {live.current.moveHints.has(row.original.name) && (
+                <small className="match-hint">
+                  {live.current.moveHints.get(row.original.name)}
+                </small>
+              )}
+            </span>
           </button>
+          <QuickSaveActions name={row.original.name} />
+          </div>
         ),
       },
       {
@@ -336,7 +535,7 @@ export default function App() {
         ),
       },
     ],
-    [compare],
+    [],
   );
   const table = useReactTable({
     data: filtered,
@@ -347,8 +546,65 @@ export default function App() {
     getSortedRowModel: getSortedRowModel(),
     enableMultiSort: true,
   });
+  // Moving through lookup results should not rebuild thousands of cells.
+  // The row model changes on filter and sort, and the two cell-level
+  // inputs below change on comparison and move-hint updates.
+  const tableRows = table.getRowModel().rows;
+  const tableBody = useMemo(
+    () => (
+      <tbody>
+        {tableRows.map((r) => (
+          <tr
+            key={r.id}
+            data-pokemon={r.original.name}
+            className={compare.includes(r.original.id) ? "selected-row" : ""}
+            onClick={(e) => {
+              // Row space opens details; controls,
+              // text selections and modified clicks
+              // keep their own meaning.
+              if (
+                e.button !== 0 ||
+                e.ctrlKey ||
+                e.metaKey ||
+                e.shiftKey ||
+                e.altKey ||
+                (e.target as HTMLElement).closest(
+                  "button, a, input, select, textarea, label, summary",
+                ) ||
+                window.getSelection()?.toString()
+              )
+                return;
+              e.currentTarget
+                .querySelector<HTMLButtonElement>(".pokemon-name")
+                ?.focus({ preventScroll: true });
+              live.current.open({
+                kind: "pokemon",
+                key: r.original.name,
+              });
+            }}
+          >
+            {r.getVisibleCells().map((c) => (
+              <td key={c.id}>
+                {flexRender(c.column.columnDef.cell, c.getContext())}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    ),
+    [tableRows, compare, moveHints],
+  );
   const globalResults = useMemo(() => {
-    if (!data || !query.trim()) return [];
+    const query = lookup.trim();
+    if (!data || !query) return [];
+    const exactMove = getMove(query);
+    const term = normalize(query);
+    const rank = (e: Entity & { label: string }) =>
+      Number(
+        normalize(e.key) === term ||
+          normalize(e.label) === term ||
+          (e.kind === "move" && e.key === exactMove?.name),
+      );
     return [
       {
         label: "Pokémon",
@@ -369,7 +625,7 @@ export default function App() {
       {
         label: "Items & machines",
         entries: data.items
-          .filter((i) => matches(i.name + " " + (i.move_name ?? ""), query))
+          .filter((i) => itemMatches(i, query))
           .map((i) => ({
             kind: "item" as const,
             key: i.name,
@@ -389,7 +645,7 @@ export default function App() {
       {
         label: "Moves · Gen IV",
         entries: moves
-          .filter((m) => matches(m.name, query) || getMove(query)?.id === m.id)
+          .filter((m) => matches(m.name, query) || exactMove?.id === m.id)
           .map((m) => ({ kind: "move" as const, key: m.name, label: m.name })),
       },
       {
@@ -402,8 +658,74 @@ export default function App() {
             label: a.name,
           })),
       },
-    ];
-  }, [data, query, allLocations]);
+    ]
+      .filter((g) => g.entries.length)
+      .map((g) => {
+        g.entries.sort((a, b) => rank(b) - rank(a));
+        return g;
+      })
+      .sort((a, b) => rank(b.entries[0]) - rank(a.entries[0]));
+  }, [data, lookup, allLocations]);
+  /** Result groups as rendered: the first five matches, or all when expanded,
+   * then a "View all" toggle. Options are numbered in keyboard order. */
+  const searchGroups = useMemo(() => {
+    let n = 0;
+    return globalResults.map((g) => {
+      const all = expanded.includes(g.label);
+      const shown = all ? g.entries : g.entries.slice(0, 5);
+      return {
+        ...g,
+        all,
+        options: shown.map((entry) => ({ entry, index: n++ })),
+        toggle: g.entries.length > 5 ? n++ : -1,
+      };
+    });
+  }, [globalResults, expanded]);
+  const optionCount = searchGroups.reduce(
+    (n, g) => n + g.options.length + (g.toggle >= 0 ? 1 : 0),
+    0,
+  );
+  const toggleGroup = (label: string) => {
+    const g = searchGroups.find((g) => g.label === label);
+    if (!g) return;
+    setExpanded((e) =>
+      g.all ? e.filter((l) => l !== label) : [...e, label],
+    );
+    // Expanding keeps the active index, which now names the first newly
+    // shown match; collapsing keeps the toggle active.
+    setActiveOption(g.options[0].index + 5);
+  };
+  const activateOption = (index: number) => {
+    for (const g of searchGroups) {
+      const option = g.options.find((o) => o.index === index);
+      if (option) return open({ kind: option.entry.kind, key: option.entry.key });
+      if (g.toggle === index) return toggleGroup(g.label);
+    }
+  };
+  const searchKey = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!searchOpen) setSearchMode("inline");
+      if (!optionCount) return;
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setActiveOption((i) =>
+        i < 0
+          ? step > 0
+            ? 0
+            : optionCount - 1
+          : (i + step + optionCount) % optionCount,
+      );
+    } else if (e.key === "Home" && activeOption >= 0) {
+      e.preventDefault();
+      setActiveOption(0);
+    } else if (e.key === "End" && activeOption >= 0) {
+      e.preventDefault();
+      setActiveOption(optionCount - 1);
+    } else if (e.key === "Enter" && optionCount) {
+      e.preventDefault();
+      activateOption(activeOption >= 0 ? activeOption : 0);
+    }
+  };
   async function exportData() {
     if (!data) return;
     const text = JSON.stringify(data, null, 2);
@@ -503,7 +825,6 @@ export default function App() {
               </div>
             ))}
           </div>
-          <p className="caption">INI = Speed · SpDef = Special Defense</p>
         </section>
         <TypeEffectiveness types={p.types} rules={typeRules} />
         <section>
@@ -744,7 +1065,12 @@ export default function App() {
             <p className="muted">No wild encounter tables recorded.</p>
           )}
           {encounters.map((e) => (
-            <details className="encounter" key={e.id} open>
+            <details
+              className="encounter"
+              data-section="encounter"
+              key={e.id}
+              open
+            >
               <summary>
                 {e.method}
                 <span>Table #{e.id}</span>
@@ -815,6 +1141,88 @@ export default function App() {
       </>
     );
   }
+  /** The empty state of a catalog. Missing run data and filtered-out rows
+   * read differently; only the latter offers a reset, through the same
+   * Clear all action as the filter row. */
+  const noMatches = (t: CatalogTab, noun: string, recorded: number) => {
+    if (!recorded)
+      return (
+        <div className="empty no-data" role="status">
+          <Compass size={28} />
+          <p>No {noun} are recorded in this run's log.</p>
+        </div>
+      );
+    const summary = filterSummary(filters[t]);
+    return (
+      <div className="empty no-matches" role="status">
+        <Compass size={28} />
+        <p>
+          No {noun} match {summary.length === 1 ? "this filter" : "these filters"}
+          {summary.length ? ":" : "."}
+        </p>
+        {summary.length > 0 && (
+          <ul className="filter-summary">
+            {summary.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        )}
+        {activeCount(filters[t]) > 0 && (
+          <button
+            className="clear-all"
+            onClick={() => setFilters((f) => clearFilters(f, t))}
+          >
+            Clear all filters
+          </button>
+        )}
+      </div>
+    );
+  };
+  /** A catalog's own filter row: text, the tab's other controls, the result
+   * count and Clear all. Never affected by global search. */
+  const filterBar = (
+    t: CatalogTab,
+    label: string,
+    placeholder: string,
+    controls?: ReactNode,
+    count?: ReactNode,
+  ) => {
+    const n = activeCount(filters[t]);
+    const text = filters[t].text;
+    return (
+      <div className="filter-bar">
+        <label className="filter-text">
+          <ListFilter size={15} aria-hidden="true" />
+          <input
+            aria-label={label}
+            placeholder={placeholder}
+            value={text}
+            onChange={(e) => updateFilter(t, { text: e.target.value })}
+          />
+          {text && (
+            <button
+              aria-label={"Clear " + label.toLowerCase() + " text"}
+              title="Clear filter text"
+              onClick={() => updateFilter(t, { text: "" })}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </label>
+        {controls}
+        {count !== undefined && <span className="filter-count">{count}</span>}
+        {n > 0 && (
+          <button
+            className="clear-all"
+            title="Clear text, type, stat bounds and every other filter on this tab. Sorting is kept."
+            onClick={() => setFilters((f) => clearFilters(f, t))}
+          >
+            Clear all filters <b>{n}</b>
+          </button>
+        )}
+      </div>
+    );
+  };
   const tabInfo: {
     id: Tab;
     label: string;
@@ -860,9 +1268,18 @@ export default function App() {
       key={savedRunKey(data)}
       data={data}
       open={(name) => open({ kind: "pokemon", key: name })}
+      openParty={() => {
+        setSearchMode(null);
+        nav.navigate(() => ({ kind: "catalog", tab: "party" }));
+      }}
     >
       <div
-        className="app"
+        className={
+          "app" +
+          (data && (tab === "pokemon" || tab === "moves") && !modalOpen
+            ? " catalog-fill"
+            : "")
+        }
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -894,12 +1311,13 @@ export default function App() {
               <button
                 key={t.id}
                 className={tab === t.id ? "active" : ""}
+                aria-current={
+                  tab === t.id && !modalOpen ? "page" : undefined
+                }
                 onClick={() => {
-                  scanner.current?.stop();
-                  setHistory([]);
-                  setComparing(false);
-                  setTab(t.id);
-                  setSearchOpen(false);
+                  setSearchMode(null);
+                  searchReturn.current = null;
+                  nav.navigate(() => ({ kind: "catalog", tab: t.id }));
                 }}
               >
                 <t.icon size={19} />
@@ -914,15 +1332,15 @@ export default function App() {
               ref={scanner}
               key={savedRunKey(data)}
               pokemon={data.pokemon}
-              open={(name) => {
-                setHistory((history) =>
-                  history.at(-1)?.kind === "pokemon" &&
-                  history.at(-1)?.key === name
-                    ? history
-                    : [{ kind: "pokemon", key: name }],
-                );
-                setComparing(false);
-              }}
+              notes={data.notes}
+              open={open}
+              follow={(name) =>
+                nav.auto((here) => ({
+                  kind: "detail",
+                  tab: here.tab,
+                  entity: { kind: "pokemon", key: name },
+                }))
+              }
             />
           )}
           <div className="sidebar-bottom">
@@ -961,94 +1379,9 @@ export default function App() {
             <span className="offline-pill">LOCAL ONLY</span>
           </header>
           <main>
-            {(selected || comparing) && (
-              <div className="detail-page">
-                <aside
-                  className={"drawer " + (comparing ? "wide" : "")}
-                  role="region"
-
-                  aria-label={comparing ? "Compare Pokémon" : "Details"}
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="drawer-toolbar">
-                    <button
-                      disabled={history.length < 2}
-                      onClick={() => {
-                        scanner.current?.stop();
-                        setHistory((h) => h.slice(0, -1));
-                      }}
-                    >
-                      <ChevronLeft size={17} />
-                      Back
-                    </button>
-                    <span>
-                      {comparing ? "COMPARISON" : selected?.kind.toUpperCase()}
-                    </span>
-                    <button
-                      autoFocus
-                      aria-label="Close details"
-                      onClick={() => {
-                        scanner.current?.stop();
-                        setHistory([]);
-                        setComparing(false);
-                      }}
-                    >
-                      <X size={20} />
-                    </button>
-                  </div>
-                  <div
-                    className="drawer-content"
-                    key={selected?.kind + ":" + selected?.key}
-                  >
-                    {selected && detail(selected)}
-                    {comparing && (
-                      <>
-                        <span className="eyebrow">SIDE BY SIDE</span>
-                        <h2>Build your shortlist.</h2>
-                        <div className="comparison">
-                          {data?.pokemon
-                            .filter((p) => compare.includes(p.id))
-                            .map((p) => (
-                              <div key={p.id}>
-                                <h3>{link("pokemon", p.name)}</h3>
-                                <div className="badges">
-                                  {p.types.map((t) => (
-                                    <TypeBadge key={t} name={t} />
-                                  ))}
-                                </div>
-                                {p.stats.map((v, i) => (
-                                  <div className="line" key={i}>
-                                    <span>{statNames[i]}</span>
-                                    <strong>{v}</strong>
-                                  </div>
-                                ))}
-                                <div className="line">
-                                  <span>Total</span>
-                                  <strong>{total(p)}</strong>
-                                </div>
-                                <div className="chips">
-                                  {p.abilities.map((a, i) => (
-                                    <span key={i}>{link("ability", a, a)}</span>
-                                  ))}
-                                </div>
-                                <small>
-                                  {p.moves.length} level-up / egg moves
-                                  <br />
-                                  {p.machines.length} compatible TMs/HMs
-                                </small>
-                              </div>
-                            ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-                </aside>
-              </div>
-            )}
-            <div hidden={modalOpen}>
+            <div hidden={modalOpen} className="page-top">
               <div className="page-heading">
-                <div>
-                  <div className="eyebrow">RANDOMIZER COMPANION</div>
+                <div className="page-title">
                   <h1>{tabInfo.find((t) => t.id === tab)?.label}</h1>
                   <p>
                     {tab === "pokemon"
@@ -1097,7 +1430,7 @@ export default function App() {
                   </button>
                 </div>
               )}
-              {!data ? (
+              {!data && (
                 <div className="welcome">
                   <div className="welcome-icon">
                     <Compass size={52} />
@@ -1125,89 +1458,267 @@ export default function App() {
                   </button>
                   <small>HeartGold · ZX 4.6.1 · No ROM required</small>
                 </div>
-              ) : (
-                <>
-                  <div className="search-wrap">
-                    <Search size={20} />
-                    <input
-                      ref={searchInput}
-                      aria-label="Search everything"
-                      placeholder="Search Pokémon, moves, abilities, items, or locations…"
-                      value={query}
-                      onFocus={() => setSearchOpen(true)}
-                      onChange={(e) => {
-                        setQuery(e.target.value);
-                        setSearchOpen(true);
+              )}
+            </div>
+            {overlay && !modalOpen && <div className="search-spacer" />}
+            {data && (!modalOpen || overlay) && (
+                    <div
+                      ref={searchBox}
+                      onBlur={(e) => {
+                        if (searchOpen && !e.currentTarget.contains(e.relatedTarget))
+                          closeSearch(false, overlay);
                       }}
-                    />
-                    {query ? (
-                      <button
-                        aria-label="Clear search"
-                        onClick={() => setQuery("")}
-                      >
-                        <X size={17} />
-                      </button>
-                    ) : (
-                      <kbd>Ctrl K</kbd>
-                    )}
-                    {searchOpen && query.trim() && (
-                      <div className="search-results">
-                        <div className="line">
-                          <strong>Your run & Gen IV reference</strong>
-                          <button
-                            aria-label="Close search results"
-                            onClick={() => setSearchOpen(false)}
+                      className={
+                        "search-wrap" + (overlay ? " search-overlay" : "")
+                      }
+                      role={overlay ? "search" : undefined}
+                    >
+                      <Search size={18} />
+                      <input
+                        ref={searchInput}
+                        role="combobox"
+                        aria-label="Search everything"
+                        aria-autocomplete="list"
+                        aria-expanded={searchOpen && !!lookup.trim()}
+                        aria-controls={searchOpen && lookup.trim() ? "search-results" : undefined}
+                        aria-activedescendant={
+                          searchOpen && activeOption >= 0
+                            ? "search-option-" + activeOption
+                            : undefined
+                        }
+                        placeholder="Look up any Pokémon, location, item, trainer, move or ability…"
+                        value={lookup}
+                        onFocus={() => !overlay && setSearchMode("inline")}
+                        onKeyDown={searchKey}
+                        onChange={(e) => {
+                          changeLookup(e.target.value);
+                          if (!overlay) setSearchMode("inline");
+                        }}
+                      />
+                      {lookup ? (
+                        <button
+                          aria-label="Clear search"
+                          onClick={() => {
+                            changeLookup("");
+                            searchInput.current?.focus();
+                          }}
+                        >
+                          <X size={17} />
+                        </button>
+                      ) : (
+                        <kbd>Ctrl K</kbd>
+                      )}
+                      {overlay && (
+                        <button
+                          className="search-dismiss"
+                          aria-label="Close search"
+                          title="Close search (Esc)"
+                          onClick={() => closeSearch()}
+                        >
+                          Esc
+                        </button>
+                      )}
+                      {searchOpen && lookup.trim() && (
+                        <div className="search-results" key={lookup}>
+                          <div className="line">
+                            <strong>Your run & Gen IV reference</strong>
+                            <small className="search-keys" aria-hidden="true">
+                              ↑↓ choose · Enter open · Esc close
+                            </small>
+                            <button
+                              aria-label="Close search results"
+                              onClick={() => closeSearch()}
+                            >
+                              <X size={16} />
+                            </button>
+                          </div>
+                          <p className="sr-only" role="status">
+                            {globalResults.length
+                              ? globalResults
+                                  .map((g) => `${g.entries.length} ${g.label}`)
+                                  .join(", ")
+                              : "No matches"}
+                          </p>
+                          <div
+                            id="search-results"
+                            role="listbox"
+                            aria-label="Search results"
                           >
-                            <X size={16} />
-                          </button>
-                        </div>
-                        {globalResults.map((group) => (
-                          <div key={group.label}>
-                            <div className="eyebrow">
-                              {group.label} <span>{group.entries.length}</span>
-                            </div>
-                            {group.entries.slice(0, 5).map((e) => (
-                              <button
-                                key={e.kind + e.key}
-                                onClick={() => open(e)}
+                            {searchGroups.map((group, gi) => (
+                              <div
+                                key={group.label}
+                                role="group"
+                                aria-labelledby={"search-group-" + gi}
                               >
-                                {e.label}
-                                <ChevronRight size={14} />
-                              </button>
+                                <div
+                                  className="eyebrow"
+                                  id={"search-group-" + gi}
+                                >
+                                  {group.label}{" "}
+                                  <span>{group.entries.length}</span>
+                                </div>
+                                {group.options.map(({ entry: e, index }) => (
+                                  <div
+                                    key={e.kind + e.key}
+                                    id={"search-option-" + index}
+                                    role="option"
+                                    aria-selected={index === activeOption}
+                                    className={
+                                      "search-option" +
+                                      (index === activeOption ? " active" : "")
+                                    }
+                                    onMouseDown={(ev) => ev.preventDefault()}
+                                    onMouseMove={() =>
+                                      index !== activeOption &&
+                                      setActiveOption(index)
+                                    }
+                                    onClick={() =>
+                                      open({ kind: e.kind, key: e.key })
+                                    }
+                                  >
+                                    {e.label}
+                                    <ChevronRight size={14} />
+                                  </div>
+                                ))}
+                                {group.toggle >= 0 && (
+                                  <div
+                                    id={"search-option-" + group.toggle}
+                                    role="option"
+                                    aria-selected={group.toggle === activeOption}
+                                    className={
+                                      "search-option search-more" +
+                                      (group.toggle === activeOption
+                                        ? " active"
+                                        : "")
+                                    }
+                                    onMouseDown={(ev) => ev.preventDefault()}
+                                    onClick={() => toggleGroup(group.label)}
+                                  >
+                                    {group.all
+                                      ? "Show fewer " + group.label.split(" ·")[0]
+                                      : `View all ${group.entries.length} ${group.label.split(" ·")[0]}`}
+                                  </div>
+                                )}
+                              </div>
                             ))}
                           </div>
-                        ))}
-                        {globalResults.every((g) => !g.entries.length) && (
-                          <p className="muted">
-                            No name matches. The Pokémon table also searches
-                            abilities and learned moves.
-                          </p>
-                        )}
-                        <button
-                          className="search-close"
-                          onClick={() => setSearchOpen(false)}
-                        >
-                          Show filtered{" "}
-                          {tabInfo
-                            .find((t) => t.id === tab)
-                            ?.label.toLowerCase()}
-                        </button>
-                      </div>
+                          {!globalResults.length && (
+                            <p className="muted">
+                              No name matches. To find Pokémon by ability or
+                              learned move, use the Pokémon filter.
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+            )}
+            {(selected || comparing) && (
+              <div className="detail-page">
+                <aside
+                  className={"drawer " + (comparing ? "wide" : "")}
+                  role="region"
+
+                  aria-label={comparing ? "Compare Pokémon" : "Details"}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="drawer-toolbar">
+                    <div className="drawer-steps">
+                      <button
+                        disabled={!nav.canBack}
+                        title="Back (Alt+Left)"
+                        onClick={nav.back}
+                      >
+                        <ChevronLeft size={17} />
+                        Back
+                      </button>
+                      <button
+                        disabled={!nav.canForward}
+                        title="Forward (Alt+Right)"
+                        onClick={nav.forward}
+                      >
+                        Forward
+                        <ChevronRight size={17} />
+                      </button>
+                    </div>
+                    <span>
+                      {comparing ? "COMPARISON" : selected?.kind.toUpperCase()}
+                    </span>
+                    <button
+                      aria-label="Close details"
+                      title={
+                        "Close (Esc) · back to " +
+                        tabInfo.find((t) => t.id === tab)?.label
+                      }
+                      onClick={closeDetail}
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+                  <div className="drawer-content" key={nav.entry.id}>
+                    {selected && detail(selected)}
+                    {comparing && (
+                      <>
+                        <span className="eyebrow">SIDE BY SIDE</span>
+                        <h2>Build your shortlist.</h2>
+                        <div className="comparison">
+                          {comparing
+                            .flatMap((id) => {
+                              const p = data?.pokemon.find((p) => p.id === id);
+                              return p ? [p] : [];
+                            })
+                            .map((p) => (
+                              <div key={p.id}>
+                                <h3>{link("pokemon", p.name)}</h3>
+                                <div className="badges">
+                                  {p.types.map((t) => (
+                                    <TypeBadge key={t} name={t} />
+                                  ))}
+                                </div>
+                                {p.stats.map((v, i) => (
+                                  <div className="line" key={i}>
+                                    <span>{statNames[i]}</span>
+                                    <strong>{v}</strong>
+                                  </div>
+                                ))}
+                                <div className="line">
+                                  <span>Total</span>
+                                  <strong>{total(p)}</strong>
+                                </div>
+                                <div className="chips">
+                                  {p.abilities.map((a, i) => (
+                                    <span key={i}>{link("ability", a, a)}</span>
+                                  ))}
+                                </div>
+                                <small>
+                                  {p.moves.length} level-up / egg moves
+                                  <br />
+                                  {p.machines.length} compatible TMs/HMs
+                                </small>
+                              </div>
+                            ))}
+                        </div>
+                      </>
                     )}
                   </div>
+                </aside>
+              </div>
+            )}
+            {data && (
+              <div hidden={modalOpen} className="catalog">
                   {tab === "pokemon" && (
                     <>
-                      <section className="filters">
-                        <div className="filter-header">
-                          <span>
-                            <SlidersHorizontal size={16} />
-                            Base stat filters
-                          </span>
-                          <div>
+                      <section className="filters" aria-label="Pokémon filters">
+                        {filterBar(
+                          "pokemon",
+                          "Filter Pokémon",
+                          "Name, ability, move or TM…",
+                          <>
                             <select
                               aria-label="Type filter"
-                              value={type}
-                              onChange={(e) => setType(e.target.value)}
+                              value={pf.type}
+                              onChange={(e) =>
+                                updateFilter("pokemon", { type: e.target.value })
+                              }
                             >
                               <option value="">All types</option>
                               {types.map((t) => (
@@ -1216,17 +1727,58 @@ export default function App() {
                                 </option>
                               ))}
                             </select>
-                            <button
-                              className="subtle"
-                              onClick={() => {
-                                setBounds(emptyBounds());
-                                setType("");
-                              }}
+                            <select
+                              aria-label="Move source"
+                              title="Match the filter text against moves learned this way. Tutor compatibility is not recorded."
+                              value={pf.source}
+                              onChange={(e) =>
+                                updateFilter("pokemon", {
+                                  source: e.target.value as MoveSource,
+                                })
+                              }
                             >
-                              Reset filters
+                              {moveSources.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.label}
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              className="filter-toggle"
+                              aria-expanded={statsOpen}
+                              aria-controls="stat-filters"
+                              onClick={() => setStatsOpen((o) => !o)}
+                            >
+                              <SlidersHorizontal size={15} />
+                              Stat filters
+                              {activeBounds(bounds) > 0 && (
+                                <b>{activeBounds(bounds)} active</b>
+                              )}
+                              {statsOpen ? (
+                                <ChevronUp size={15} />
+                              ) : (
+                                <ChevronDown size={15} />
+                              )}
                             </button>
-                          </div>
-                        </div>
+                          </>,
+                        )}
+                        {pf.source && (
+                          <p className="caption filter-note">
+                            {pf.text.trim()
+                              ? "The filter text matches only " +
+                                moveSources
+                                  .find((s) => s.id === pf.source)
+                                  ?.label.replace("Level-up", "level-up") +
+                                " moves."
+                              : "Type a move name to match it by this source."}{" "}
+                            Tutor compatibility is not recorded in the log.
+                          </p>
+                        )}
+                        <div
+                          id="stat-filters"
+                          className="stat-panel"
+                          hidden={!statsOpen}
+                        >
                         <div className="stat-filters">
                           {[...statNames, "Total"].map((s, i) => (
                             <label key={s}>
@@ -1264,6 +1816,14 @@ export default function App() {
                               </div>
                             </label>
                           ))}
+                        </div>
+                        <button
+                          className="subtle"
+                          disabled={!activeBounds(bounds)}
+                          onClick={() => setBounds(() => emptyBounds())}
+                        >
+                          Reset stat bounds
+                        </button>
                         </div>
                       </section>
                       <div className="sort-bar">
@@ -1376,17 +1936,39 @@ export default function App() {
                         )}
                         <small>Shift-click columns to add a priority</small>
                       </div>
-                      <div className="table-card">
+                      <div
+                        className={"table-card" + (compact ? " compact" : "")}
+                      >
                         <div className="table-heading">
-                          <strong>
+                          <strong role="status">
                             {filtered.length}
                             <span> of {data.pokemon.length} Pokémon</span>
                           </strong>
                           <span>
-                            Randomized base stats <i /> INI = Speed
+                            Randomized base stats
+                            <button
+                              className="density-toggle"
+                              aria-pressed={compact}
+                              title="Show more rows at once"
+                              onClick={() => {
+                                const next = !compact;
+                                setCompact(next);
+                                try {
+                                  localStorage.setItem(
+                                    "atlas-density",
+                                    next ? "compact" : "comfortable",
+                                  );
+                                } catch {
+                                  /* The preference is optional. */
+                                }
+                              }}
+                            >
+                              <Rows3 size={14} />
+                              Compact rows
+                            </button>
                           </span>
                         </div>
-                        <div className="table-scroll">
+                        <div className="table-scroll" data-scroll-key="pokemon-table">
                           <table>
                             <thead>
                               {table.getHeaderGroups().map((g) => (
@@ -1430,66 +2012,97 @@ export default function App() {
                                 </tr>
                               ))}
                             </thead>
-                            <tbody>
-                              {table.getRowModel().rows.map((r) => (
-                                <tr
-                                  key={r.id}
-                                  className={
-                                    compare.includes(r.original.id)
-                                      ? "selected-row"
-                                      : ""
-                                  }
-                                >
-                                  {r.getVisibleCells().map((c) => (
-                                    <td key={c.id}>
-                                      {flexRender(
-                                        c.column.columnDef.cell,
-                                        c.getContext(),
-                                      )}
-                                    </td>
-                                  ))}
-                                </tr>
-                              ))}
-                            </tbody>
+                            {tableBody}
                           </table>
                           {!filtered.length && (
-                            <Empty>
-                              No Pokémon match these filters. Try a wider stat
-                              range.
-                            </Empty>
+                            noMatches("pokemon", "Pokémon", data.pokemon.length)
                           )}
                         </div>
                       </div>
                       {compare.length > 0 && (
-                        <div className="compare-bar">
-                          <span>
+                        <div
+                          className="compare-bar"
+                          role="region"
+                          aria-label="Comparison selection"
+                        >
+                          <span className="compare-count">
                             <Check size={16} />
-                            {compare.length} selected · up to 4
+                            {compare.length} of 4 selected
                           </span>
+                          <ol className="compare-chips">
+                            {compare.map((id) => {
+                              const p = pokemonById.get(id);
+                              const name = p ? title(p.name) : "#" + id;
+                              return (
+                                <li key={id} data-pokemon={p?.name}>
+                                  <span>{name}</span>
+                                  <button
+                                    aria-label={`Remove ${name} from comparison`}
+                                    title="Remove from comparison"
+                                    onClick={() => {
+                                      setCompareBlocked("");
+                                      setCompare((c) =>
+                                        c.filter((i) => i !== id),
+                                      );
+                                    }}
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                </li>
+                              );
+                            })}
+                          </ol>
+                          <small
+                            id="compare-limit"
+                            className="compare-limit"
+                            role="status"
+                          >
+                            {compare.length >= 4
+                              ? (compareBlocked
+                                  ? compareBlocked + " was not added. "
+                                  : "Limit reached. ") +
+                                "Remove one to add another."
+                              : ""}
+                          </small>
                           <button
+                            className="compare-go"
                             onClick={() => {
-                              scanner.current?.stop();
-                              setComparing(true);
-                              setHistory([]);
+                              nav.navigate((here) => ({
+                                kind: "compare",
+                                tab: here.tab,
+                                ids: [...compare],
+                              }));
                             }}
                           >
                             Compare Pokémon <ChevronRight size={16} />
                           </button>
                           <button
                             className="subtle"
-                            onClick={() => setCompare([])}
+                            onClick={() => {
+                              setCompareBlocked("");
+                              setCompare([]);
+                            }}
                           >
-                            Clear
+                            Clear all
                           </button>
                         </div>
                       )}
                     </>
                   )}
                   {tab === "locations" && (
+                    <>
+                    {filterBar(
+                      "locations",
+                      "Filter locations",
+                      "Filter locations by name…",
+                      undefined,
+                      `${locationsShown.length} of ${allLocations.length} locations`,
+                    )}
+                    {!locationsShown.length && (
+                      noMatches("locations", "locations", allLocations.length)
+                    )}
                     <div className="card-grid">
-                      {allLocations
-                        .filter((l) => matches(l, query))
-                        .map((l) => (
+                      {locationsShown.map((l) => (
                           <button
                             className="entity-card"
                             key={l}
@@ -1524,27 +2137,20 @@ export default function App() {
                           </button>
                         ))}
                     </div>
+                    </>
                   )}
                   {tab === "items" && (
                     <>
-                      <div className="list-toolbar">
-                        <span>
-                          {
-                            data.items.filter(
-                              (i) =>
-                                matches(
-                                  i.name + " " + (i.move_name ?? ""),
-                                  query,
-                                ) &&
-                                (!category || i.category === category),
-                            ).length
-                          }{" "}
-                          recorded items
-                        </span>
+                      {filterBar(
+                        "items",
+                        "Filter items",
+                        "Filter items by name or taught move…",
                         <select
                           aria-label="Item category"
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value)}
+                          value={filters.items.category}
+                          onChange={(e) =>
+                            updateFilter("items", { category: e.target.value })
+                          }
                         >
                           <option value="">All item categories</option>
                           {[...new Set(data.items.map((i) => i.category))].map(
@@ -1552,24 +2158,19 @@ export default function App() {
                               <option key={c}>{c}</option>
                             ),
                           )}
-                        </select>
-                      </div>
+                        </select>,
+                        `${itemsShown.length} of ${data.items.length} recorded items`,
+                      )}
                       <p className="caption">
                         All item kinds are accepted. Items without reliable
                         category data are grouped under Other item; unrecorded
                         key items cannot be listed from this log alone.
                       </p>
                       <div className="card-grid">
-                        {data.items
-                          .filter(
-                            (i) =>
-                              matches(
-                                i.name + " " + (i.move_name ?? ""),
-                                query,
-                              ) &&
-                              (!category || i.category === category),
-                          )
-                          .map((i) => (
+                        {!itemsShown.length && (
+                          noMatches("items", "items", data.items.length)
+                        )}
+                        {itemsShown.map((i) => (
                             <button
                               className="entity-card item-card"
                               key={i.name}
@@ -1593,14 +2194,22 @@ export default function App() {
                   )}
                   {tab === "trainers" && (
                     <>
+                      {filterBar(
+                        "trainers",
+                        "Filter trainers",
+                        "Filter by trainer name or battle #…",
+                        undefined,
+                        `${trainersShown.length} of ${data.trainers.length} battles`,
+                      )}
                       <p className="callout">
                         <Info size={16} /> Locations are not recorded. Battle
                         IDs distinguish rematches and repeated names.
                       </p>
                       <div className="card-grid">
-                        {data.trainers
-                          .filter((t) => matches(t.name + " #" + t.id, query))
-                          .map((t) => (
+                        {!trainersShown.length && (
+                          noMatches("trainers", "trainer battles", data.trainers.length)
+                        )}
+                        {trainersShown.map((t) => (
                             <button
                               className="entity-card"
                               key={t.id}
@@ -1636,7 +2245,26 @@ export default function App() {
                     <ReferenceBrowser
                       key={tab}
                       kind={tab === "moves" ? "move" : "ability"}
-                      query={query}
+                      filters={filters[tab]}
+                      onChange={(patch) => updateFilter(tab, patch)}
+                      empty={(total) =>
+                        noMatches(
+                          tab,
+                          tab === "moves" ? "moves" : "abilities",
+                          total,
+                        )
+                      }
+                      toolbar={(count, controls) =>
+                        filterBar(
+                          tab,
+                          tab === "moves" ? "Filter moves" : "Filter abilities",
+                          tab === "moves"
+                            ? "Filter moves by name or effect…"
+                            : "Filter abilities by name or effect…",
+                          controls,
+                          count,
+                        )
+                      }
                       data={data}
                       link={link}
                     />
@@ -1679,7 +2307,7 @@ export default function App() {
                           </div>
                         ))}
                         {data.unparsed.map((s, i) => (
-                          <details key={i}>
+                          <details key={i} data-section="unparsed">
                             <summary>
                               {s.name || "Unsectioned text"} · {s.lines.length}{" "}
                               lines preserved
@@ -1760,9 +2388,8 @@ export default function App() {
                     </span>
                     <span>Stats and moves reflect this randomized run.</span>
                   </footer>
-                </>
-              )}
-            </div>
+              </div>
+            )}
           </main>
         </div>
       </div>

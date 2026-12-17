@@ -1,0 +1,1 @@
+Use `build.cmd nopause` for Windows releases. Keep `artifacts/Rando-Atlas.exe` as the only published executable. If Atlas is running, ask the user to close it before replacing the build. Do not create renamed copies or backup executables.

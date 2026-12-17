@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { Dataset } from "./model";
 import { matches } from "./model";
 import {
@@ -11,21 +11,35 @@ import {
   accuracyText,
 } from "./reference";
 import type { EntityLink } from "./ReferenceDetail";
+import type { Filters } from "./filters";
+
+type MoveFilters = Filters["moves"];
+type AbilityFilters = Filters["abilities"];
 
 export function ReferenceBrowser({
   kind,
-  query,
+  filters,
+  onChange,
+  toolbar,
+  empty,
   data,
   link,
 }: {
   kind: "move" | "ability";
-  query: string;
+  /** This tab's filters; ability filters have no type or category. */
+  filters: MoveFilters | AbilityFilters;
+  onChange: (patch: Partial<MoveFilters>) => void;
+  /** The text filter and Clear all control, rendered by the catalog. */
+  toolbar: (count: ReactNode, controls: ReactNode) => ReactNode;
+  /** The empty state, given how many entries exist before filtering. */
+  empty: (total: number) => ReactNode;
   data: Dataset;
   link: EntityLink;
 }) {
-  const [type, setType] = useState("");
-  const [category, setCategory] = useState("");
-  const [inRun, setInRun] = useState(false);
+  const query = filters.text;
+  const type = "type" in filters ? filters.type : "";
+  const category = "category" in filters ? filters.category : "";
+  const inRun = filters.recorded;
   const recorded = useMemo(
     () =>
       kind === "move"
@@ -66,17 +80,18 @@ export function ReferenceBrowser({
         Gen IV reference · Stats and battle effects are bundled offline. Open an
         entry to explore its connections in your randomized run.
       </p>
-      <div className="reference-filters">
-        <span>
+      {toolbar(
+        <>
           {kind === "move" ? filteredMoves.length : filteredAbilities.length}{" "}
           {kind === "move" ? "moves" : "abilities"}
-        </span>
+        </>,
+        <>
         {kind === "move" && (
           <>
             <select
               aria-label="Move type"
               value={type}
-              onChange={(e) => setType(e.target.value)}
+              onChange={(e) => onChange({ type: e.target.value })}
             >
               <option value="">All types</option>
               {[...new Set(moves.map((m) => m.type))].sort().map((t) => (
@@ -86,7 +101,7 @@ export function ReferenceBrowser({
             <select
               aria-label="Move category"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => onChange({ category: e.target.value })}
             >
               <option value="">All categories</option>
               {["Physical", "Special", "Status"].map((c) => (
@@ -95,17 +110,18 @@ export function ReferenceBrowser({
             </select>
           </>
         )}
-        <label>
+        <label className="filter-check">
           <input
             type="checkbox"
             checked={inRun}
-            onChange={(e) => setInRun(e.target.checked)}
+            onChange={(e) => onChange({ recorded: e.target.checked })}
           />
           Recorded in this run
         </label>
-      </div>
+        </>,
+      )}
       {kind === "move" ? (
-        <div className="reference-table-wrap">
+        <div className="reference-table-wrap" data-scroll-key="reference-table">
           <table className="reference-table">
             <thead>
               <tr>
@@ -142,7 +158,7 @@ export function ReferenceBrowser({
             </tbody>
           </table>
           {!filteredMoves.length && (
-            <p className="empty">No moves match these filters.</p>
+            empty(moves.length)
           )}
         </div>
       ) : (
@@ -155,7 +171,7 @@ export function ReferenceBrowser({
             </article>
           ))}
           {!filteredAbilities.length && (
-            <p className="empty">No abilities match these filters.</p>
+            empty(abilities.length)
           )}
         </div>
       )}

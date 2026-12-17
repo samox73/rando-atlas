@@ -62,7 +62,54 @@ export function incomingEffectiveness(types: string[], chart: TypeChart) {
     ),
   }));
 }
-export const multiplierText = (value: number) => `${value}×`;
+const fractions: Record<number, string> = { 0.5: "½", 0.25: "¼" };
+export const multiplierText = (value: number) =>
+  `${fractions[value] ?? value}×`;
+
+/** How a multiplier reads for the defending Pokémon. */
+export type Effect = "weak" | "resist" | "immune" | "neutral";
+export const effectOf = (m: number): Effect =>
+  m === 0 ? "immune" : m > 1 ? "weak" : m < 1 ? "resist" : "neutral";
+
+/** Incoming multipliers in reading order. Neutral (1×) is listed last. */
+export const effectGroups = [
+  { multiplier: 4, heading: "Double weakness", note: "takes 4× damage" },
+  { multiplier: 2, heading: "Weakness", note: "takes 2× damage" },
+  { multiplier: 0.5, heading: "Resistance", note: "takes ½ damage" },
+  { multiplier: 0.25, heading: "Double resistance", note: "takes ¼ damage" },
+  { multiplier: 0, heading: "Immunity", note: "takes no damage" },
+  { multiplier: 1, heading: "Neutral", note: "takes normal damage" },
+] as const;
+
+/** Groups matchups by multiplier, omitting empty groups. Every type appears
+ * exactly once; an unexpected multiplier gets its own group. */
+export function groupMatchups(
+  matchups: { type: string; multiplier: number }[],
+) {
+  const known = effectGroups.map((g) => ({
+    ...g,
+    types: matchups
+      .filter((m) => m.multiplier === g.multiplier)
+      .map((m) => m.type),
+  }));
+  const other = [
+    ...new Set(
+      matchups
+        .map((m) => m.multiplier)
+        .filter((v) => !effectGroups.some((g) => g.multiplier === v)),
+    ),
+  ]
+    .sort((a, b) => b - a)
+    .map((multiplier) => ({
+      multiplier,
+      heading: multiplier > 1 ? "Weakness" : "Resistance",
+      note: `takes ${multiplierText(multiplier)} damage`,
+      types: matchups
+        .filter((m) => m.multiplier === multiplier)
+        .map((m) => m.type),
+    }));
+  return [...known, ...other].filter((g) => g.types.length);
+}
 
 export function partyEffectiveness(
   party: { name: string; types: string[] }[],

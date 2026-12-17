@@ -25,7 +25,7 @@ async function openTrainer(trainer) {
     .fill(`${trainer.name} #${trainer.id}`);
   await page
     .locator(".search-results")
-    .getByRole("button", {
+    .getByRole("option", {
       name: `${trainer.name} #${trainer.id}`,
       exact: true,
     })

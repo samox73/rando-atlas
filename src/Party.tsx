@@ -8,18 +8,24 @@ import { getMove } from "./reference";
 import {
   partyMoveCoverage,
   damagingMoveType,
-  partyFromReading,
-  describePartyReading,
   type PartyReading,
 } from "./party-coverage";
-import { partyEffectiveness, multiplierText } from "./type-effectiveness";
+import {
+  PartySync,
+  partyDiff,
+  diffIsEmpty,
+  type PartyDiff,
+} from "./party-sync";
+import {
+  partyEffectiveness,
+  multiplierText,
+  effectOf,
+} from "./type-effectiveness";
 
 const typeName = (t: string) => t[0] + t.slice(1).toLowerCase();
 const Type = ({ type }: { type: string }) => (
   <span className={`type type-${type.toLowerCase()}`}>{typeName(type)}</span>
 );
-const effectClass = (m: number) =>
-  m === 0 ? "immune" : m > 1 ? "weak" : m < 1 ? "resistant" : "neutral";
 
 /** Moves this Pokémon can learn in the run: level-up/egg moves and compatible TMs/HMs. */
 function learnable(data: Dataset, p: Pokemon) {
@@ -68,72 +74,189 @@ function MoveSlot({
 
 const AUTO_SYNC_KEY = "atlas-party-autosync";
 const SYNC_EVERY_MS = 3000;
+const clock = (at: number) =>
+  new Date(at).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 
-/** Reads the party and its moves from a running DeSmuME (desktop app only). */
+/** What resuming sync would change, member by member. */
+function DiffPreview({ diff }: { diff: PartyDiff }) {
+  if (diffIsEmpty(diff))
+    return (
+      <p className="caption">
+        No differences: DeSmuME shows the same party and moves.
+      </p>
+    );
+  return (
+    <ul className="party-diff" aria-label="Changes if you resume sync">
+      {diff.added.map((n) => (
+        <li key={"+" + n} className="added">
+          + {n} joins the party
+        </li>
+      ))}
+      {diff.removed.map((n) => (
+        <li key={"-" + n} className="removed">
+          − {n} leaves the party (its moves are kept)
+        </li>
+      ))}
+      {diff.moves.map((m) => (
+        <li key={m.pokemon + m.slot}>
+          {m.pokemon}, move {m.slot + 1}: {m.from || "—"} → {m.to || "—"}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Reads the party and its moves from a running DeSmuME (desktop app only).
+ * Hand edits pause automatic writes until sync is resumed. */
 function EmulatorSync({ pokemon }: { pokemon: Pokemon[] }) {
   const s = useSaved();
   const [auto, setAuto] = useState(
     () => localStorage.getItem(AUTO_SYNC_KEY) !== "off",
   );
-  const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const latest = useRef({ setParty: s.setParty, pokemon });
-  latest.current = { setParty: s.setParty, pokemon };
-  const sync = async () => {
-    try {
-      const reading = await invoke<PartyReading>("read_party");
-      if (reading.state === "party" && reading.members.length) {
-        const { party, moves } = partyFromReading(
-          reading.members,
-          latest.current.pokemon,
-        );
-        latest.current.setParty(party, moves);
-        const skipped = reading.members.length - party.length;
-        setStatus(
-          describePartyReading(reading) +
-            (skipped
-              ? ` · ${skipped} repeated or unknown species skipped`
-              : ""),
-        );
-      } else setStatus(describePartyReading(reading));
-    } catch (e) {
-      setStatus(String(e));
-    }
-  };
+  // A cached timestamp is useful, but a preview must come from this session.
+  const [validAt, setValidAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (validAt === null) return;
+    const timeout = setTimeout(() => setValidAt(null), SYNC_EVERY_MS * 2);
+    return () => clearTimeout(timeout);
+  }, [validAt]);
+  const latest = useRef({ s, pokemon });
+  latest.current = { s, pokemon };
+  const [sync] = useState(
+    () =>
+      new PartySync({
+        read: () => invoke<PartyReading>("read_party"),
+        pokemon: () => latest.current.pokemon,
+        revision: () => latest.current.s.revision(),
+        apply: (state) => latest.current.s.applyReading(state),
+        report: (event) => {
+          setValidAt(event.kind === "read" ? event.at : null);
+          latest.current.s.setSync((info) =>
+            event.kind === "read"
+              ? { lastRead: event, status: event.note, failed: false }
+              : { ...info, status: event.message, failed: true },
+          );
+        },
+      }),
+  );
+  // Responses pending when the sync is switched off or the page closes (also
+  // on a run switch, which remounts the page) are dropped.
   useEffect(() => {
     if (!auto) return;
-    void sync();
-    const timer = setInterval(() => void sync(), SYNC_EVERY_MS);
-    return () => clearInterval(timer);
+    void sync.poll();
+    const timer = setInterval(() => void sync.poll(), SYNC_EVERY_MS);
+    return () => {
+      clearInterval(timer);
+      sync.invalidate();
+    };
   }, [auto]);
+  useEffect(() => () => sync.invalidate(), []);
+  const read = s.sync.lastRead;
+  const current = { party: s.party, moves: s.moves };
+  const fresh = read && read.at === validAt && !s.sync.failed ? read : null;
+  const diff = fresh && partyDiff(current, fresh);
+  const state = !s.live
+    ? "paused"
+    : !auto
+      ? "manual"
+      : s.sync.failed
+        ? "disconnected"
+        : fresh
+          ? "live"
+          : "connecting";
+  const labels = {
+    paused: "Paused · edited by hand",
+    manual: "Manual",
+    disconnected: "Disconnected",
+    live: "Live from DeSmuME",
+    connecting: "Connecting…",
+  };
   return (
     <div className="party-sync">
-      <button
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          await sync();
-          setBusy(false);
-        }}
-      >
-        <RefreshCw size={14} />
-        Read from DeSmuME
-      </button>
-      <label>
-        <input
-          type="checkbox"
-          checked={auto}
-          onChange={(e) => {
-            setAuto(e.target.checked);
-            localStorage.setItem(
-              AUTO_SYNC_KEY,
-              e.target.checked ? "on" : "off",
-            );
+      <div className="party-sync-controls">
+        <button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setValidAt(null);
+            await sync.poll();
+            setBusy(false);
           }}
-        />
-        Keep in sync
-      </label>
-      {status && <small>{status}</small>}
+        >
+          <RefreshCw size={14} />
+          Read from DeSmuME
+        </button>
+        <label>
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => {
+              setValidAt(null);
+              setAuto(e.target.checked);
+              localStorage.setItem(
+                AUTO_SYNC_KEY,
+                e.target.checked ? "on" : "off",
+              );
+            }}
+          />
+          Keep in sync
+        </label>
+        <span className={"sync-state " + state} data-sync-state={state}>
+          {labels[state]}
+        </span>
+      </div>
+      <small role="status" className={s.sync.failed ? "sync-failed" : ""}>
+        {s.sync.status ?? (auto ? "Reading…" : "Not reading.")}
+        {" · "}
+        {read
+          ? `Last successful read ${clock(read.at)}`
+          : "No successful read yet"}
+      </small>
+      {!s.live && (
+        <div
+          className="party-sync-paused"
+          role="region"
+          aria-label="Sync paused"
+        >
+          <p>
+            You edited this party, so readings from DeSmuME are not applied and
+            your edits are kept. To resume, check the differences below and
+            choose <strong>{auto ? "Resume sync" : "Apply once"}</strong>. Your
+            edited party is saved first, so you can restore it.
+          </p>
+          {diff ? (
+            <DiffPreview diff={diff} />
+          ) : (
+            <p className="caption">
+              Read from DeSmuME to see what resuming would change.
+            </p>
+          )}
+          <button
+            className="primary"
+            disabled={!fresh}
+            onClick={() => {
+              if (fresh && Date.now() - fresh.at < SYNC_EVERY_MS * 2)
+                s.resume(fresh);
+            }}
+          >
+            {auto ? "Resume sync" : "Apply once"} · use DeSmuME's party
+          </button>
+        </div>
+      )}
+      {s.live && s.backup && (
+        <div className="party-sync-restore">
+          <small>
+            Sync replaced your edited party (
+            {s.backup.party.join(", ") || "empty"}) at {clock(s.backup.at)}.
+          </small>
+          <button onClick={s.restore}>Restore edited party</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -264,10 +387,13 @@ export function PartyPage({
                   <td>
                     {d && (
                       <span
-                        className={`effectiveness-cell ${effectClass(d.multiplier)}`}
+                        className={`party-defense eff-${effectOf(d.multiplier)}`}
+                        data-multiplier={d.multiplier}
                         title={d.pokemon.join(", ")}
                       >
-                        <strong>{multiplierText(d.multiplier)}</strong>
+                        <span className="mult">
+                          {multiplierText(d.multiplier)}
+                        </span>
                         <small>{d.pokemon.join(", ")}</small>
                       </span>
                     )}
@@ -284,8 +410,9 @@ export function PartyPage({
           </tbody>
         </table>
         <p className="caption">
-          Best defense is the lowest damage multiplier among your members, so a
-          red cell is a type nobody resists or takes neutrally. Wonder Guard
+          Best defense is the lowest damage multiplier among your members: red
+          (above 1×) is a type nobody resists or takes neutrally, green (below
+          1×) is resisted and solid green (0×) is an immunity. Wonder Guard
           (e.g. Shedinja) only takes super-effective hits: check you have a move
           of a type that is super effective against it. Types only; abilities,
           items and battle effects are excluded.
