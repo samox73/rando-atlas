@@ -1446,13 +1446,78 @@ footer > span {
 .evolution-condition > span {
   font-size: 22px;
   color: var(--accent);
-}.type-chart-notes {
-  margin-top: 12px;
 }
-.type-chart-notes summary {
+.party-matchups {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.party-matchups summary {
   cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+.offense-selectors, .offense-selectors label, .offense-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.offense-selectors {
+  gap: 12px 24px;
+}
+.offense-selectors select {
+  min-width: 130px;
+  padding: 6px 10px;
+}
+.offense-heading, .offense-selectors, .offense-results {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
+}
+.offense-heading, .offense-results {
+  margin-top: 10px;
+}
+.offense-results {
+  container-type: inline-size;
+}
+.offense-hit {
+  display: grid;
+  grid-template-columns: 30px 76px minmax(0,1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.offense-hit .type {
+  justify-self: start;
+}
+.offense-mult {
+  font-size: 15px;
+  color: var(--aqua);
+}
+.offense-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(126px,100%),1fr));
+  gap: 3px 10px;
+  justify-items: start;
+}
+.offense-names .text-link {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.offense-names .text-link:last-child, .offense-stats b {
+  color: var(--text);
+}
+.offense-stats {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width: 455px) {
+  .offense-hit {
+    grid-template-columns: 26px 68px minmax(0,1fr);
+  }
+  .offense-hit > :last-child {
+    grid-column: 2 / -1;
+  }
 }
 .reference-effect .text-link {
   text-decoration: underline;

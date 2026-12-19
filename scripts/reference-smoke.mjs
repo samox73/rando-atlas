@@ -120,11 +120,7 @@ try {
   await search("Metagross");
   assert.equal(await matchup("GHOST"), "2× Weakness");
   assert.equal(await matchup("DARK"), "2× Weakness");
-  await page.locator(".type-chart-notes summary").click();
-  assert.match(
-    await page.locator(".type-chart-notes").innerText(),
-    /Ghost neutral vs Steel/,
-  );
+  assert.doesNotMatch(await effect.innerText(), /Gen IV chart|Based on the logged|Damage this Pokémon/);
   await close();
   await search("Sturdy");
   assert.match(

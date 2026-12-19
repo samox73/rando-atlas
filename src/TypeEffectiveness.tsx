@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import {
   effectOf,
   groupMatchups,
@@ -25,9 +26,11 @@ function TypeList({ types }: { types: string[] }) {
 export function TypeEffectiveness({
   types,
   rules,
+  children,
 }: {
   types: string[];
   rules: ReturnType<typeof runTypeChart>;
+  children?: ReactNode;
 }) {
   const matchups = incomingEffectiveness(types, rules.chart);
   const groups = matchups ? groupMatchups(matchups) : [];
@@ -37,9 +40,6 @@ export function TypeEffectiveness({
       aria-label="Incoming type effectiveness"
     >
       <h3>Incoming type effectiveness</h3>
-      <p className="caption">
-        Damage this Pokémon takes from each attacking move type.
-      </p>
       {!matchups || rules.unsupported.length > 0 ? (
         <p className="muted">
           {!matchups
@@ -88,24 +88,7 @@ export function TypeEffectiveness({
           })}
         </div>
       )}
-      <p className="caption">
-        Based on the logged Pokémon types. Abilities, held items and battle
-        effects are not included.
-      </p>
-      {rules.applied.length > 0 ? (
-        <details className="type-chart-notes" data-section="type-chart-notes">
-          <summary>
-            Gen IV chart · {rules.applied.length} logged updates applied
-          </summary>
-          {rules.applied.map((note) => (
-            <p className="caption" key={note}>
-              {note.replace(/^Replaced:\s*/, "")}
-            </p>
-          ))}
-        </details>
-      ) : (
-        <p className="caption">Gen IV type chart.</p>
-      )}
+      {matchups && !rules.unsupported.length && children}
     </section>
   );
 }

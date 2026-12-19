@@ -48,6 +48,21 @@ await context.addInitScript(() => {
                 ? {
                     player: battler(window.player, true),
                     opponent: battler(window.species, false),
+                    ...(window.doubles && {
+                      ally: {
+                        ...battler(6, true),
+                        hp: 83,
+                        types: [10, 2],
+                        moves: [89, 53, 0, 0],
+                      },
+                      opponent2: {
+                        ...battler(window.second || 25, false),
+                        ability: 37,
+                        level: 29,
+                        hp: window.secondHP ?? 45,
+                        moves: [85, 57, 0, 0],
+                      },
+                    }),
                   }
                 : undefined,
             }
@@ -123,9 +138,11 @@ try {
     false,
   );
   await companion.setViewportSize({ width: 748, height: 840 });
-  await companion.locator(".battle-id img").evaluateAll(images =>
-    Promise.all(images.map(image => image.decode())),
-  );
+  await companion
+    .locator(".battle-id img")
+    .evaluateAll((images) =>
+      Promise.all(images.map((image) => image.decode())),
+    );
   await companion.screenshot({ path: ".preview/battle-assistant.png" });
   const rows = companion.locator(".versus-stat");
   const selected = companion.locator(".stat-highlight");
@@ -134,12 +151,18 @@ try {
   assert.equal(await rows.nth(3).locator(".gain").count(), 1);
   await companion.getByText("Ice Beam", { exact: true }).hover();
   assert.equal(await selected.count(), 2);
-  assert.equal(await rows.nth(3).locator("div:first-of-type.stat-highlight").count(), 1);
-  assert.equal(await rows.nth(4).locator("div:last-of-type.stat-highlight").count(), 1);
+  assert.equal(
+    await rows.nth(3).locator("div:first-of-type.stat-highlight").count(),
+    1,
+  );
+  assert.equal(
+    await rows.nth(4).locator("div:last-of-type.stat-highlight").count(),
+    1,
+  );
   await companion.screenshot({ path: ".preview/battle-matchup.png" });
   await companion.getByText("Hypnosis", { exact: true }).hover();
   assert.equal(await selected.count(), 0);
-  await companion.mouse.move(0,0);
+  await companion.mouse.move(0, 0);
   await companion.getByLabel("Compare party member").selectOption(savedName);
   await companion.getByText("Randomized base stats", { exact: true }).waitFor();
   await companion.getByText("Return to active").click();
@@ -159,9 +182,15 @@ try {
   await waitFoe(companion, "Gengar");
   assert.equal(await reveal.isChecked(), false);
   await reveal.check();
-  await companion.getByText("Quick Attack", {exact: true}).focus();
-  assert.equal(await rows.nth(1).locator("div:last-of-type.stat-highlight").count(), 1);
-  assert.equal(await rows.nth(2).locator("div:first-of-type.stat-highlight").count(), 1);
+  await companion.getByText("Quick Attack", { exact: true }).focus();
+  assert.equal(
+    await rows.nth(1).locator("div:last-of-type.stat-highlight").count(),
+    1,
+  );
+  assert.equal(
+    await rows.nth(2).locator("div:first-of-type.stat-highlight").count(),
+    1,
+  );
   const estimates = companion.getByLabel("Estimate damage per hit");
   assert.equal(await estimates.isChecked(), false);
   await estimates.check();
@@ -169,17 +198,85 @@ try {
   await waitFoe(companion, "Gengar");
   assert.equal(await estimates.isChecked(), true);
   await companion.locator(".battle-roll").first().waitFor();
-  const brine = companion.locator(".battle-move").filter({hasText: "Brine"});
+  const brine = companion.locator(".battle-move").filter({ hasText: "Brine" });
   assert.equal(await brine.locator(".battle-roll").count(), 1);
   assert.doesNotMatch(await brine.innerText(), /130 BP/);
   await page.evaluate(() => (window.hp = 22));
-  await brine.getByText(/65 → 130 BP/).waitFor({timeout: 5000});
-  await companion.locator('[data-ko="incoming-normal"]').first().waitFor({timeout: 5000});
-  await companion.locator(".battle-view").evaluate(el => el.scrollTop = 0);
-  await companion.screenshot({path: ".preview/battle-ko.png"});
-  for (const kind of ["incoming-normal", "incoming-critical", "outgoing-normal", "outgoing-critical"]) {
-    assert.ok(await companion.locator('[data-ko="' + kind + '"]').count(), kind);
+  await brine.getByText(/65 → 130 BP/).waitFor({ timeout: 5000 });
+  await companion
+    .locator('[data-ko="incoming-normal"]')
+    .first()
+    .waitFor({ timeout: 5000 });
+  await companion.locator(".battle-view").evaluate((el) => (el.scrollTop = 0));
+  await companion.screenshot({ path: ".preview/battle-ko.png" });
+  for (const kind of [
+    "incoming-normal",
+    "incoming-critical",
+    "outgoing-normal",
+    "outgoing-critical",
+  ]) {
+    assert.ok(
+      await companion.locator('[data-ko="' + kind + '"]').count(),
+      kind,
+    );
   }
+  await page.evaluate(() => (window.doubles = true));
+  const field = companion.locator(".battle-field");
+  await field.getByText(/Charizard/).click();
+  await field.getByText(/Pikachu/).click();
+  await waitFoe(companion, "Charizard");
+  await waitFoe(companion, "Pikachu");
+  assert.equal(await field.locator("button").count(), 4);
+  assert.match(
+    await companion.locator(".battle-health").first().innerText(),
+    /83 \/ 106/,
+  );
+  assert.match(
+    await companion.locator(".battle-health").last().innerText(),
+    /45 \/ 128/,
+  );
+  assert.match(
+    await companion.locator(".battle-moves").first().innerText(),
+    /Both foes · Ally 0×/,
+  );
+  await companion
+    .locator(".battle-id img")
+    .evaluateAll((images) =>
+      Promise.all(images.map((image) => image.decode())),
+    );
+  await companion.screenshot({ path: ".preview/battle-doubles.png" });
+  await companion.setViewportSize({ width: 356, height: 720 });
+  assert.equal(
+    await companion
+      .locator(".battle-view")
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+    false,
+  );
+  await companion.setViewportSize({ width: 748, height: 840 });
+  await field.getByText(/Gengar/).click();
+  await waitFoe(companion, "Gengar");
+  await waitFoe(companion, "Pikachu");
+  await field.getByText(/Charizard/).click();
+  const foeAttack = rows.nth(1).locator("b").last();
+  assert.equal(await foeAttack.innerText(), "218");
+  await reveal.uncheck();
+  assert.equal(await foeAttack.innerText(), "109");
+  assert.equal(await companion.locator(".battle-roll").count(), 0);
+  await reveal.check();
+  assert.equal(await foeAttack.innerText(), "218");
+  await page.evaluate(() => (window.secondHP = 0));
+  await waitFoe(companion, "Squirtle");
+  await waitFoe(companion, "Charizard");
+  await page.evaluate(() => {
+    window.second = 1;
+    window.secondHP = 55;
+  });
+  await field.getByText(/Bulbasaur/).click();
+  await waitFoe(companion, "Bulbasaur");
+  await page.evaluate(() => (window.doubles = false));
+  await field.waitFor({ state: "detached" });
+  await waitFoe(companion, "Gengar");
+  await waitFoe(companion, "Squirtle");
   await estimates.uncheck();
   assert.equal(await companion.locator("[data-ko]").count(), 0);
   await companion.reload();

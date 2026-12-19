@@ -4,6 +4,7 @@ import { RefreshCw, X } from "lucide-react";
 import type { Dataset, Entity, Pokemon } from "./model";
 import { PokemonSprite } from "./PokemonSprite";
 import { useSaved } from "./SavedPokemon";
+import { OffensiveCoverage } from "./OffensiveCoverage";
 import { getMove } from "./reference";
 import {
   partyMoveCoverage,
@@ -357,6 +358,7 @@ export function PartyPage({
           accepted.
         </p>
       </section>
+      <OffensiveCoverage link={link} />
       <section className="party-coverage">
         <h3>Type coverage</h3>
         {defense === null ? (

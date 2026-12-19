@@ -59,8 +59,25 @@ export function stageValue(value: number, stage: number) {
     Math.floor((value * (2 + Math.max(0, stage))) / (2 + Math.max(0, -stage))),
   );
 }
-export function modifiedStats(mon: Battler) {
-  return mon.stats.map((value, i) => stageValue(value, mon.stages[i]));
+export function doubledStat(mon: Battler) {
+  const ability = abilityName(mon);
+  if (ability === "Huge Power" || ability === "Pure Power") return 1;
+  return undefined;
+}
+
+function effectiveStat(
+  mon: Battler,
+  index: number,
+  stage: number,
+  boost?: number,
+) {
+  const value = stageValue(mon.stats[index], stage);
+  return index === boost ? value * 2 : value;
+}
+
+export function modifiedStats(mon: Battler, reveal = true) {
+  const boost = reveal ? doubledStat(mon) : undefined;
+  return mon.stats.map((_, i) => effectiveStat(mon, i, mon.stages[i], boost));
 }
 export function comparisonScales(a: number[], b: number[], live?: Battle) {
   // Use a base-150 reference at the higher level, without nature, IVs or EVs.
@@ -247,12 +264,27 @@ function effectivePower(move: ReferenceMove, from: Battler, to: Battler) {
   }
 }
 
+// The selected target is already counted. A living partner can add another
+// target to Surf or Earthquake even if the second opposing slot is empty.
+export function spreadTargets(
+  move: ReferenceMove,
+  partner?: Battler,
+  otherFoe?: Battler,
+) {
+  const ally = move.target === "allAdjacent" && !!partner?.hp;
+  const both =
+    (move.target === "allAdjacent" || move.target === "allAdjacentFoes") &&
+    !!otherFoe?.hp;
+  return { ally, both, spread: ally || both };
+}
+
 // Estimate one hit at current HP and status, independent of turn order.
 export function referenceRoll(
   move: ReferenceMove,
   from: Battler,
   to: Battler,
   chart: TypeChart,
+  spread = false,
 ) {
   if (
     !move.power ||
@@ -292,10 +324,13 @@ export function referenceRoll(
     d = physical ? 2 : 4;
   const row = chart[hit.type];
   const power = effectivePower(move, from, to);
+  const boost = doubledStat(from);
   const roll = (crit: boolean, percent: number) => {
-    const atk = stageValue(
-      from.stats[a],
+    const atk = effectiveStat(
+      from,
+      a,
       crit ? Math.max(0, from.stages[a]) : from.stages[a],
+      boost,
     );
     const def = stageValue(
       to.stats[d],
@@ -305,6 +340,7 @@ export function referenceRoll(
       ((Math.floor((2 * from.level) / 5) + 2) * power * atk) / 50 / def,
     );
     if (physical && from.status & 16) amount = Math.floor(amount / 2);
+    if (spread) amount = Math.floor((amount * 3) / 4);
     amount = Math.floor(((amount + 2) * (crit ? 2 : 1) * percent) / 100);
     if (hit.stab) amount = Math.floor(amount * 1.5);
     for (const t of defendTypes) amount = Math.floor(amount * row[t]);

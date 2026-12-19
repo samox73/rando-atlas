@@ -86,6 +86,7 @@ import {
 import { datasetSchema } from "./schema";
 import { PokemonSprite } from "./PokemonSprite";
 import { TypeEffectiveness } from "./TypeEffectiveness";
+import { OffensiveCoverage } from "./OffensiveCoverage";
 import { runTypeChart } from "./type-effectiveness";
 import { ReferenceDetail } from "./ReferenceDetail";
 import { ReferenceBrowser } from "./ReferenceBrowser";
@@ -826,7 +827,9 @@ export default function App() {
             ))}
           </div>
         </section>
-        <TypeEffectiveness types={p.types} rules={typeRules} />
+        <TypeEffectiveness types={p.types} rules={typeRules}>
+          <OffensiveCoverage target={p} link={link} />
+        </TypeEffectiveness>
         <section>
           <h3>Abilities</h3>
           <div className="chips">

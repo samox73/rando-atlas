@@ -78,6 +78,10 @@ pub enum FoeReading {
 pub struct Battle {
     player: Battler,
     opponent: Battler,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ally: Option<Battler>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    opponent2: Option<Battler>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -204,15 +208,22 @@ pub fn read_foe(ram: &dyn Ram, game: &Game) -> Option<FoeReading> {
     if !matches!(status, 0x2100 | 0x2101) {
         return Some(FoeReading::NotInBattle { game: game.name });
     }
-    // Fetch both active battlers together, independent of stored party order.
-    let mut pair = [0u8; MON_SIZE * 2];
-    if !ram.read(base + ENEMY_MON - MON_SIZE as u32, &mut pair) {
+    // HGSS clears BattleContext on creation. Unused battleMons in singles
+    // are zeroed and fail battler validation. Never infer slots from the party.
+    let mut field = [0u8; MON_SIZE * 4];
+    if !ram.read(base + ENEMY_MON - MON_SIZE as u32, &mut field) {
         return None;
     }
-    let (own, foe) = pair.split_at(MON_SIZE);
-    let battle = battler(own)
-        .zip(battler(foe))
-        .map(|(player, opponent)| Box::new(Battle { player, opponent }));
+    let slot = |i: usize| &field[i * MON_SIZE..(i + 1) * MON_SIZE];
+    let foe = slot(1);
+    let battle = battler(slot(0)).zip(battler(foe)).map(|(player, opponent)| {
+        Box::new(Battle {
+            player,
+            opponent,
+            ally: battler(slot(2)),
+            opponent2: battler(slot(3)),
+        })
+    });
     Some(FoeReading::InBattle {
         game: game.name,
         species: u16::from_le_bytes([foe[0], foe[1]]),
@@ -577,6 +588,18 @@ mod tests {
         assert_eq!(battle.player.stages, [0, -1, 0, 1, 0, 2]);
         assert_eq!(battle.player.moves[0], 58);
         assert_eq!(battle.player.pp[0], 9);
+        assert!(battle.ally.is_none() && battle.opponent2.is_none());
+        let ally = enemy + MON_SIZE as u32;
+        let opponent2 = ally + MON_SIZE as u32;
+        ram.0.copy_within(player as usize..ally as usize, ally as usize);
+        ram.put(ally, &6u16.to_le_bytes());
+        ram.put(opponent2, &7u16.to_le_bytes());
+        let doubles = read(&ram).unwrap();
+        assert_eq!(doubles.ally.unwrap().species, 6);
+        assert_eq!(doubles.opponent2.unwrap().species, 7);
+        ram.put(opponent2 + 0x4c, &107u32.to_le_bytes());
+        assert!(read(&ram).unwrap().opponent2.is_none());
+        assert!(read(&ram).unwrap().ally.is_some());
         ram.put(player, &25u16.to_le_bytes());
         ram.put(player + 0x4c, &0u32.to_le_bytes());
         assert_eq!(read(&ram).unwrap().player.species, 25);

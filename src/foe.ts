@@ -15,7 +15,12 @@ export type Battler = {
   item: number;
   status: number;
 };
-export type Battle = { player: Battler; opponent: Battler };
+export type Battle = {
+  player: Battler;
+  opponent: Battler;
+  ally?: Battler;
+  opponent2?: Battler;
+};
 
 export type FoeReading =
   | { state: "unsupported" }
@@ -94,7 +99,14 @@ export function stablePair(
     !same(previous.opponent, opponent)
   )
     return undefined;
-  return reading.battle;
+  // Avoid estimating a spread move as a single-target hit mid-switch.
+  const field = reading.battle;
+  for (const key of ["ally", "opponent2"] as const) {
+    const before = previous[key],
+      now = field[key];
+    if (now && (!before || !same(before, now))) return undefined;
+  }
+  return field;
 }
 
 export function trackFoe(

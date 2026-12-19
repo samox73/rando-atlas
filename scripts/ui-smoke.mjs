@@ -372,30 +372,30 @@ async function interactions(viewport) {
 
   // Expanded sections survive a link and Back.
   await row(0).locator("button.pokemon-name").click();
-  await page.locator(".type-chart-notes summary").click();
+  await page.locator(".party-matchups summary").click();
   await page.locator("details.effect-group summary").click();
-  await page.locator(".type-chart-notes").scrollIntoViewIfNeeded();
+  await page.locator(".party-matchups").scrollIntoViewIfNeeded();
   await page
     .locator(".drawer-content section", { hasText: "Abilities" })
     .locator("button.text-link")
     .first()
     .click();
   await page.waitForFunction(
-    () => !document.querySelector(".type-chart-notes"),
+    () => !document.querySelector(".party-matchups"),
   );
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page.locator(".type-chart-notes").waitFor();
+  await page.locator(".party-matchups").waitFor();
   await page.waitForTimeout(100);
   assert(
-    await page.locator(".type-chart-notes").evaluate((d) => d.open),
-    "notes still open",
+    await page.locator(".party-matchups").evaluate((d) => d.open),
+    "party comparison still open",
   );
   assert(
     await page.locator("details.effect-group").evaluate((d) => d.open),
     "neutral still open",
   );
-  assert(await page.locator(".type-chart-notes summary").isVisible());
-  const notes = await page.locator(".type-chart-notes").boundingBox();
+  assert(await page.locator(".party-matchups summary").isVisible());
+  const notes = await page.locator(".party-matchups").boundingBox();
   assert(
     notes.y < viewport.height && notes.y + notes.height > 0,
     "same section in view",

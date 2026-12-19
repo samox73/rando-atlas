@@ -10,6 +10,7 @@ import {
   comparisonScales,
   condition,
   defenses,
+  doubledStat,
   heldItem,
   knockoutChance,
   matchup,
@@ -17,25 +18,65 @@ import {
   prettyType,
   referenceRoll,
   slots,
+  spreadTargets,
 } from "./battle";
 
 export type BattleData = {
   foe: Pokemon;
   level?: number;
   chart?: TypeChart;
-  live?: { player: Pokemon; pair: Battle };
+  live?: { player: Pokemon; pair: Battle; ally?: Pokemon; opponent2?: Pokemon };
   team: { pokemon: Pokemon; moves: string[] }[];
 };
 type Open = (entity: Entity) => void;
 type Side = {
   pokemon: Pokemon;
   mon?: Battler;
+  partner?: Battler;
   types: string[];
   level?: number;
   moves: ReturnType<typeof slots>;
   source: string;
   reveal: boolean;
 };
+
+function FieldSlots({
+  first,
+  second,
+  selected,
+  onSelect,
+  label,
+}: {
+  first: [Pokemon, Battler];
+  second?: [Pokemon, Battler];
+  selected: number;
+  onSelect: (slot: number) => void;
+  label: string;
+}) {
+  return (
+    <div className="field-slots" role="group" aria-label={label}>
+      {[first, second].map((entry, i) => {
+        if (!entry) return null;
+        const [pokemon, mon] = entry;
+        return (
+          <button
+            key={i}
+            aria-pressed={selected === i}
+            onClick={() => onSelect(i)}
+          >
+            <span>
+              {i + 1} · {prettyType(pokemon.name)}
+            </span>
+            <strong>{mon.hp ? mon.hp + "/" + mon.stats[0] : "Fainted"}</strong>
+            <div className="hp-track">
+              <i style={{ width: (100 * mon.hp) / mon.stats[0] + "%" }} />
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function Identity({
   side,
@@ -106,8 +147,10 @@ function Identity({
               </button>
             ) : (
               "No ability"
-            )}{" "}
-            · {heldItem(mon)}
+            )}
+            {doubledStat(mon) === 1 && <span className="up"> · 2× Attack</span>}
+            {" · "}
+            {heldItem(mon)}
           </>
         ) : (
           <>
@@ -198,7 +241,7 @@ function StatComparison({
   selection: MoveSelection;
 }) {
   const values = (s: Side) =>
-    live && s.mon ? modifiedStats(s.mon) : s.pokemon.stats;
+    live && s.mon ? modifiedStats(s.mon, s.reveal) : s.pokemon.stats;
   const a = values(left),
     b = values(right);
   const delta = a[5] - b[5];
@@ -319,9 +362,24 @@ function Moves({
           target.reveal ? target.mon : undefined,
         );
         const { move, multiplier, blocked, stab, type } = result;
+        const targets =
+          move && side.mon && target.mon
+            ? spreadTargets(move, side.partner, target.partner)
+            : undefined;
+        const partnerHit =
+          targets?.ally && side.partner
+            ? matchup(
+                slot,
+                side.types,
+                battleTypes(side.partner),
+                chart,
+                side.reveal ? side.mon : undefined,
+                side.reveal ? side.partner : undefined,
+              )
+            : undefined;
         const damage =
           rolls && move && side.mon && target.mon && chart
-            ? referenceRoll(move, side.mon, target.mon, chart)
+            ? referenceRoll(move, side.mon, target.mon, chart, targets?.spread)
             : null;
         const ko = knockoutChance(damage, target.mon?.hp ?? 0, slot.pp);
         const strong =
@@ -371,6 +429,12 @@ function Moves({
                 type && prettyType(type),
                 move?.category !== "Status" && move?.category,
                 slot.pp != null && slot.pp + " PP",
+                targets?.both && (own ? "Both foes" : "Both allies"),
+                partnerHit &&
+                  (own ? "Ally" : "Foe’s ally") +
+                    (partnerHit.multiplier === undefined
+                      ? " targeted"
+                      : " " + multiplierText(partnerHit.multiplier)),
                 damage &&
                   move &&
                   damage.power !== move.power &&
@@ -409,19 +473,40 @@ export function BattleAssistant({
   rolls: boolean;
   onRollsChange: (enabled: boolean) => void;
 }) {
-  const { foe, live, team, chart } = data;
+  const { live, team, chart } = data;
+  const [ownSlot, setOwnSlot] = useState(0);
+  const [foeSlot, setFoeSlot] = useState(0);
+  const field = live?.pair;
+  const ally = live?.ally && field?.ally;
+  const foe2 = live?.opponent2 && field?.opponent2;
+  const doubles = !!(ally || foe2);
+  const useAlly = !!ally && ownSlot === 1;
+  const useFoe2 = !!foe2 && foeSlot === 1;
+  const firstAlive = !!field?.player.hp,
+    foeAlive = !!field?.opponent.hp;
+  const allyAlive = !!ally?.hp,
+    foe2Alive = !!foe2?.hp;
+  useLayoutEffect(() => {
+    if (firstAlive !== allyAlive) setOwnSlot(firstAlive ? 0 : 1);
+  }, [firstAlive, allyAlive]);
+  useLayoutEffect(() => {
+    if (foeAlive !== foe2Alive) setFoeSlot(foeAlive ? 0 : 1);
+  }, [foeAlive, foe2Alive]);
+  const foe = (useFoe2 && live?.opponent2) || data.foe;
   const [preview, setPreview] = useState("");
   const [base, setBase] = useState(false);
   const [hovered, setHovered] = useState<MoveSelection>(null);
   const [focused, setFocused] = useState<MoveSelection>(null);
   const bench = team.find((t) => t.pokemon.name === preview);
-  const own = bench?.pokemon ?? live?.player;
-  const player = bench ? undefined : live?.pair.player;
-  const opponent = live?.pair.opponent;
+  const own = bench?.pokemon ?? (useAlly ? live?.ally : live?.player);
+  const player = bench ? undefined : useAlly ? ally : field?.player;
+  const opponent = useFoe2 ? foe2 : field?.opponent;
+  const foeLevel = opponent?.level ?? data.level;
   const right: Side = {
     pokemon: foe,
     mon: opponent,
-    level: data.level,
+    partner: useFoe2 ? field?.opponent : field?.opponent2,
+    level: foeLevel,
     types: opponent ? battleTypes(opponent) : foe.types,
     reveal,
     moves:
@@ -431,7 +516,7 @@ export function BattleAssistant({
             .filter(
               (m) =>
                 m.level !== null &&
-                (data.level === undefined || m.level <= data.level),
+                (foeLevel === undefined || m.level <= foeLevel),
             )
             .slice(-4)
             .map((m) => ({ name: m.name })),
@@ -441,6 +526,7 @@ export function BattleAssistant({
     ? {
         pokemon: own,
         mon: player,
+        partner: useAlly ? field?.player : field?.ally,
         level: player?.level,
         types: player ? battleTypes(player) : own.types,
         reveal: true,
@@ -454,7 +540,7 @@ export function BattleAssistant({
   const pane = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     pane.current?.scrollTo(0, 0);
-  }, [own?.name, foe.name, data.level]);
+  }, [own?.name, foe.name, foeLevel, useAlly, useFoe2]);
   const canRoll = actual && reveal && !!chart && !!player.hp && !!opponent.hp;
   return (
     <div className="battle-view foe-report" ref={pane}>
@@ -494,6 +580,27 @@ export function BattleAssistant({
           </label>
         )}
       </div>
+      {doubles && live && field && (
+        <div className="battle-grid battle-field">
+          <FieldSlots
+            label="Your side"
+            first={[live.player, field.player]}
+            second={ally && live.ally ? [live.ally, ally] : undefined}
+            selected={bench ? -1 : Number(useAlly)}
+            onSelect={(i) => {
+              setPreview("");
+              setOwnSlot(i);
+            }}
+          />
+          <FieldSlots
+            label="Opposing side"
+            first={[data.foe, field.opponent]}
+            second={foe2 && live.opponent2 ? [live.opponent2, foe2] : undefined}
+            selected={Number(useFoe2)}
+            onSelect={setFoeSlot}
+          />
+        </div>
+      )}
       {bench && (
         <div className="battle-note">
           Previewing saved party data.{" "}
@@ -521,7 +628,7 @@ export function BattleAssistant({
         <StatComparison
           left={left}
           right={right}
-          live={actual ? live?.pair : undefined}
+          live={actual ? { player, opponent } : undefined}
           selection={hovered ?? focused}
         />
       )}
@@ -562,9 +669,9 @@ export function BattleAssistant({
       {canRoll && rolls && (
         <small>
           Baseline Gen IV rolls for supported moves only. Includes stats,
-          stages, STAB, type chart and burn. Ignores other modifiers including
-          items, weather, screens and damage-changing abilities. Actual damage
-          may exceed these estimates.
+          stages, STAB, type chart, burn, Huge Power and Pure Power. Ignores
+          items, weather, screens and other damage modifiers. Actual damage may
+          exceed these estimates.
         </small>
       )}
     </div>

@@ -11,6 +11,7 @@ import {
   matchup,
   referenceRoll,
   slots,
+  spreadTargets,
 } from "./battle";
 import { getMove } from "./reference";
 import { runTypeChart } from "./type-effectiveness";
@@ -81,6 +82,37 @@ const reading: FoeReading = {
   battle: pair,
 };
 const tracker = { shown: "149/0/50", candidate: "149/0/50", battleSince: 0 };
+it("keeps duplicate species in separate slots and confirms switches", () => {
+  const field = {
+    ...pair,
+    ally: { ...player, hp: 3 },
+    opponent2: { ...opponent, hp: 9 },
+  };
+  const next = { ...reading, battle: field };
+  expect(stablePair(pair, next, tracker)?.ally).toBeUndefined();
+  expect(stablePair(field, next, tracker)?.ally?.hp).toBe(3);
+  expect(stablePair(field, next, tracker)?.opponent2?.hp).toBe(9);
+  expect(stablePair(field, reading, tracker)).toEqual(pair);
+});
+it("counts living spread targets and reduces damage before adding two", () => {
+  const surf = getMove("Surf")!,
+    slide = getMove("Rock Slide")!;
+  const fainted = { ...opponent, hp: 0 };
+  expect(spreadTargets(surf, player, fainted)).toEqual({
+    spread: true,
+    both: false,
+    ally: true,
+  });
+  expect(spreadTargets(slide, player, fainted).spread).toBe(false);
+  expect(spreadTargets(slide, player, opponent).both).toBe(true);
+  expect(spreadTargets(surf, fainted, fainted).spread).toBe(false);
+  expect(spreadTargets(getMove("Ice Beam")!, player, opponent).spread).toBe(
+    false,
+  );
+  const target = { ...opponent, types: [0, 0] };
+  expect(referenceRoll(surf, player, target, chart)?.high).toBe(43);
+  expect(referenceRoll(surf, player, target, chart, true)?.high).toBe(32);
+});
 it("updates both battlers without navigating and rejects half of a switch", () => {
   expect(stablePair(undefined, reading, tracker)).toBeUndefined();
   expect(stablePair(pair, reading, tracker)).toEqual(pair);
@@ -232,6 +264,36 @@ it("uses the correct battler's status for conditional physical moves", () => {
   expect(hit("Smelling Salts", 0, 64).power).toBe(120);
   expect(hit("Smelling Salts", 64, 0).power).toBe(60);
 });
+it.each([37, 74])(
+  "applies ability %i to physical Attack for stats, crits and KOs",
+  (ability) => {
+    const mon = {
+      ...player,
+      species: 5,
+      types: [10, 10],
+      ability,
+      stages: [0, -1, 0, 0, 0, 0],
+    };
+    const target = { ...opponent, types: [0, 0], hp: 42 };
+    const plain = { ...mon, ability: 0 };
+    expect(modifiedStats(mon)[1]).toBe(132);
+    expect(modifiedStats(mon, false)).toEqual(modifiedStats(plain));
+    const slash = getMove("Slash")!;
+    const damage = referenceRoll(slash, mon, target, chart);
+    expect(damage).toMatchObject({ high: 42, critical: 126 });
+    expect(knockoutChance(damage, target.hp)).toBe("normal");
+    expect(
+      knockoutChance(referenceRoll(slash, plain, target, chart), target.hp),
+    ).toBe("critical");
+    const special = getMove("Flamethrower")!;
+    expect(referenceRoll(special, mon, target, chart)).toEqual(
+      referenceRoll(special, plain, target, chart),
+    );
+    expect(referenceRoll(slash, target, mon, chart)).toEqual(
+      referenceRoll(slash, target, plain, chart),
+    );
+  },
+);
 it("estimates ordinary hits and skips unsupported moves and immunities", () => {
   const ice = getMove("Ice Beam")!;
   expect(referenceRoll(ice, player, opponent, chart)).toEqual({

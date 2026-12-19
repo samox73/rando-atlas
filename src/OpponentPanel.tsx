@@ -299,14 +299,25 @@ export function OpponentDisplay({
     groups,
   };
   if (p && foe && running) {
-    const active =
-      battle && foeName(pokemon, battle.player.species, battle.player.form);
-    const player = active && pokemon.find((mon) => mon.name === active);
+    const lookup = (slot?: Battle["player"]) => {
+      if (!slot) return;
+      const name = foeName(pokemon, slot.species, slot.form);
+      return pokemon.find((mon) => mon.name === name);
+    };
+    const player = lookup(battle?.player);
     card.comparison = {
       foe: p,
       level: foe.level,
       chart: rules.unsupported.length ? undefined : rules.chart,
-      live: player && battle ? { player, pair: battle } : undefined,
+      live:
+        player && battle
+          ? {
+              player,
+              pair: battle,
+              ally: lookup(battle.ally),
+              opponent2: lookup(battle.opponent2),
+            }
+          : undefined,
       team: saved.party.flatMap((name) => {
         const member = pokemon.find((mon) => mon.name === name);
         return member
